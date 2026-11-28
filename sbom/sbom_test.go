@@ -41,6 +41,7 @@ var sourceEcosystem = map[string]string{
 	"composer.lock":      "composer",
 	"Cargo.lock":         "crates.io",
 	"Gemfile.lock":       "RubyGems",
+	"wordpress":          "WordPress",
 	"pom.xml":            "Maven",
 	"build.gradle":       "Maven",
 	"build.gradle.kts":   "Maven",
@@ -267,6 +268,11 @@ func TestRoundTripThroughCycloneDX(t *testing.T) {
 			{
 				Name: "openssl", Version: "3.0.2-0ubuntu1.15",
 				Ecosystem: "Ubuntu:22.04:LTS", Source: "dpkg",
+			},
+			{
+				Name: "plugin:akismet", Version: "5.3.1",
+				Ecosystem: "WordPress", Source: "wordpress",
+				Location: "/var/www/html/wp-content/plugins/akismet",
 			},
 		},
 	}
@@ -866,6 +872,30 @@ func TestRoundTripKeepsTheImagePlatform(t *testing.T) {
 	for _, p := range *bom.Metadata.Component.Properties {
 		if p.Name == "heretix:image-platform" {
 			t.Errorf("an image that does not say its platform got %s = %q", p.Name, p.Value)
+		}
+	}
+}
+
+// WordPress software is "<kind>:<slug>" in the inventory, and the kind is the
+// PURL's namespace, as a Maven groupId is.
+func TestWordPressPURL(t *testing.T) {
+	for name, want := range map[string]string{
+		"plugin:akismet":     "pkg:wordpress/plugin/akismet@5.3.1",
+		"theme:twentytwenty": "pkg:wordpress/theme/twentytwenty@5.3.1",
+		"core:wordpress":     "pkg:wordpress/core/wordpress@5.3.1",
+	} {
+		got := PackagePURL(inventory.Package{Name: name, Version: "5.3.1", Ecosystem: "WordPress", Source: "wordpress"}, "")
+		if got != want {
+			t.Errorf("PackagePURL(%q) = %q, want %q", name, got, want)
+		}
+	}
+
+	bom := GenerateCycloneDX(&inventory.Inventory{Packages: []inventory.Package{
+		{Name: "plugin:akismet", Version: "5.3.1", Ecosystem: "WordPress", Source: "wordpress"},
+	}}, testGenerator)
+	for _, c := range *bom.Components {
+		if c.PackageURL == "pkg:wordpress/plugin/akismet@5.3.1" && c.Name != "akismet" {
+			t.Errorf("component name = %q, want the slug alone", c.Name)
 		}
 	}
 }

@@ -37,6 +37,7 @@ var ecosystemToPURLType = map[string]string{
 	"composer.lock":      "composer",
 	"Cargo.lock":         "cargo",
 	"Gemfile.lock":       "gem",
+	"wordpress":          "wordpress",
 	"pom.xml":            "maven",
 	"build.gradle":       "maven",
 	"build.gradle.kts":   "maven",
@@ -174,8 +175,9 @@ func GenerateCycloneDX(inv *inventory.Inventory, gen Generator) *cdx.BOM {
 
 		// Maven-family sources carry "groupId:artifactId" in Name; the component
 		// name should show only the artifactId.
+		// WordPress software ("plugin:akismet") likewise shows only its slug.
 		displayName := p.Name
-		if ecosystemToPURLType[p.Source] == "maven" {
+		if t := ecosystemToPURLType[p.Source]; t == "maven" || t == "wordpress" {
 			if _, artifactID, ok := strings.Cut(p.Name, ":"); ok {
 				displayName = artifactID
 			}
@@ -389,6 +391,14 @@ func PackagePURL(p inventory.Package, osID string) string {
 		// as the distro descriptor osComponent writes, so typed that way the
 		// OS would never be checked.
 		return fmt.Sprintf("pkg:generic/microsoft/%s@%s", url.PathEscape(p.Name), p.Version)
+	}
+
+	// WordPress software is named "<kind>:<slug>" (core:wordpress,
+	// plugin:akismet); the kind is the PURL's namespace.
+	if purlType == "wordpress" {
+		if kind, slug, ok := strings.Cut(p.Name, ":"); ok {
+			return fmt.Sprintf("pkg:wordpress/%s/%s@%s", kind, slug, p.Version)
+		}
 	}
 
 	// Maven-family sources (pom.xml, Gradle build files, JAR archives) store the

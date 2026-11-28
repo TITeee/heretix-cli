@@ -14,6 +14,9 @@ How `collect` finds packages in each ecosystem, and how it tags packages that ar
 | Go (go modules) | `go.mod`, resolved with `go list -m all` and `go mod graph` when the `go` command is in PATH‡ | Linux / Windows |
 | Go (binaries) | Modules statically linked into a compiled binary (e.g. a base image's bundled tools), read from the binary's embedded build info — same data as `go version -m`† | Image scans only |
 | Composer (PHP) | `composer.lock` | Linux / Windows |
+| Cargo (Rust) | `Cargo.lock`, registry crates only | Linux / Windows |
+| Bundler (Ruby) | `Gemfile.lock`, gems from rubygems.org only | Linux / Windows |
+| WordPress | Core, plugins and themes of every site under the scan path: `wp-includes/version.php` and the headers of `wp-content/plugins` and `wp-content/themes` — see [WordPress](#wordpress) | Linux / Windows |
 | Maven (Java) | `pom.xml` / fallback: `mvn dependency:tree` | Linux / Windows |
 | Gradle (Java/Kotlin) | `gradle.lockfile` / `build.gradle` / `build.gradle.kts` | Linux / Windows |
 | Java artifacts | `*.jar`, `*.war`, `*.ear` — reads `META-INF/maven/*/pom.properties`, recurses into `WEB-INF/lib` and `BOOT-INF/lib` | Linux / Windows |
@@ -53,6 +56,23 @@ What is left out:
 - The limits of the matching itself (CVEs fixed before March 2021, hotpatch-track servers, .NET and other Microsoft products) are listed in heretix-api's known issues.
 
 A server many months behind can match thousands of CVEs, more than heretix-api returns for one package. heretix-api then returns the most severe ones, and `check` and `scan` print a warning naming the package and how many it matched.
+
+## WordPress
+
+A site is a directory with `wp-includes/version.php`; every site under the scan path is read (a host with several sites, or an image that keeps WordPress in `/usr/src/wordpress` as the official one does). Its packages:
+
+| Package | Name | Version from | PURL |
+|---|---|---|---|
+| WordPress itself | `core:wordpress` | `$wp_version` in `wp-includes/version.php` | `pkg:wordpress/core/wordpress@6.8.3` |
+| A plugin | `plugin:<slug>` | The `Version:` header of its main PHP file | `pkg:wordpress/plugin/akismet@5.3.1` |
+| A theme | `theme:<slug>` | The `Version:` header of its `style.css` | `pkg:wordpress/theme/twentytwentyfive@1.3` |
+
+- The ecosystem is `WordPress`, heretix's own: OSV has no WordPress ecosystem and PURL no registered type. heretix-api matches these packages against the Wordfence feed, which keys them by the same slug.
+- The slug is the name of the plugin's or theme's directory, which is what wordpress.org names it. A plugin of a single file directly in `wp-content/plugins` is named after the file (`hello.php` is `plugin:hello`, although wordpress.org calls Hello Dolly `hello-dolly`).
+- The headers are read as WordPress reads them (the first 8 KB of the file, `Name: value` after optional comment characters, the name in any case). A plugin's main file is the PHP file directly in its directory whose header has `Plugin Name:`, the one named after the directory first. A plugin or theme with no `Version:` is left out, since nothing could be matched.
+- **Every installed plugin and theme is reported, active or not.** Which ones are active is in the site's database, which a file scan does not read, and the files of an inactive plugin can still be requested directly.
+- All are `direct`. Dependencies are what the headers record: a plugin's `Requires Plugins:` (WordPress 6.5 and later) and a child theme's `Template:`, each to that plugin or theme on the same site when it is installed. `license` and the supplier come from the `License:` and `Author:` headers.
+- Not read: must-use plugins (`wp-content/mu-plugins`), drop-ins, and a `wp-content` moved elsewhere with `WP_CONTENT_DIR` or `WP_PLUGIN_DIR`. A plugin's own bundled libraries (`vendor/`, `node_modules`) are found by the Composer and npm collectors, as packages of their own.
 
 ## Non-runtime packages
 

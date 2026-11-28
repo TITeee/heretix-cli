@@ -28,7 +28,7 @@ Summary: 14 packages with 21 findings (1 malware, 1 KEV)
 
 ## 特徴
 
-- **ホスト、イメージ、ディレクトリ**に対応。OS パッケージ（RPM、DPKG、APK）、言語パッケージ（PyPI、npm、Go、Composer、Maven、Gradle、Java アーカイブ）、Windows Server（ベータ）。イメージの読み取りに Docker は不要
+- **ホスト、イメージ、ディレクトリ**に対応。OS パッケージ（RPM、DPKG、APK）、言語パッケージ（PyPI、npm、Go、Composer、Cargo、Bundler、Maven、Gradle、Java アーカイブ）、WordPress の本体・プラグイン・テーマ、Windows Server（ベータ）。イメージの読み取りに Docker は不要
 - **CycloneDX 1.6 の SBOM**: PURL、ライセンス、ハッシュ、依存関係グラフ（OS パッケージも含む）
 - **ホストで実際に動いているもの**: 実行中のプロセスが読み込んでいるパッケージ、それを使うサービス、更新後に再起動が必要なサービス
 - **ノイズの抑制**: 1 つのソースパッケージの脆弱性は 1 件にまとめ、カーネルヘッダーやビルドツールは実行時に使われないものとして区別

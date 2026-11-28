@@ -98,9 +98,14 @@ func FromCycloneDX(bom *cdx.BOM) *inventory.Inventory {
 		}
 
 		p.Name = c.Name
-		if ecosystemToPURLType[p.Source] == "maven" {
-			if ns, name, ok := mavenNameFromPURL(c.PackageURL); ok {
+		switch ecosystemToPURLType[p.Source] {
+		case "maven":
+			if ns, name, ok := namespacedNameFromPURL(c.PackageURL, "maven"); ok {
 				p.Name = ns + ":" + name
+			}
+		case "wordpress":
+			if kind, slug, ok := namespacedNameFromPURL(c.PackageURL, "wordpress"); ok {
+				p.Name = kind + ":" + slug
 			}
 		}
 
@@ -159,10 +164,11 @@ func imageDigestFromPURL(purl string) string {
 	return rest
 }
 
-// mavenNameFromPURL extracts the namespace and name from a
-// "pkg:maven/{namespace}/{name}@{version}" PURL built by PackagePURL.
-func mavenNameFromPURL(purl string) (namespace, name string, ok bool) {
-	const prefix = "pkg:maven/"
+// namespacedNameFromPURL extracts the namespace and name from a
+// "pkg:<type>/{namespace}/{name}@{version}" PURL built by PackagePURL: a
+// Maven groupId and artifactId, or a WordPress kind and slug.
+func namespacedNameFromPURL(purl, purlType string) (namespace, name string, ok bool) {
+	prefix := "pkg:" + purlType + "/"
 	if !strings.HasPrefix(purl, prefix) {
 		return "", "", false
 	}
