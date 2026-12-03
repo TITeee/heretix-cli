@@ -13,12 +13,16 @@ builds:
     goos:
       - linux
       - windows
+      - darwin
     goarch:
       - amd64
       - arm64
     ignore:
       - goos: windows
         goarch: arm64
+      # Intel Macs are not built: Apple Silicon only.
+      - goos: darwin
+        goarch: amd64
     ldflags:
       - -s -w -X github.com/TITeee/heretix-cli/cmd.version={{.Version}}
 

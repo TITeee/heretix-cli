@@ -19,3 +19,6 @@ jobs:
       - run: go test ./... -cover
 
       - run: go build ./...
+
+      # The release also ships a macOS (Apple Silicon) binary.
+      - run: GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null .

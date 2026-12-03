@@ -47,7 +47,7 @@ tar xzf heretix-cli_linux_amd64.tar.gz heretix-cli
 sudo install -m 0755 heretix-cli /usr/local/bin/
 ```
 
-Linux（ARM64）と Windows、ダウンロードと署名の検証、ソースからのビルドは [docs/installation.md](docs/installation.md)（英語）を参照してください。
+Linux（ARM64）、macOS（Apple Silicon）、Windows、ダウンロードと署名の検証、ソースからのビルドは [docs/installation.md](docs/installation.md)（英語）を参照してください。
 
 ## クイックスタート
 

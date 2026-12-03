@@ -10,6 +10,7 @@ Each [release](https://github.com/TITeee/heretix-cli/releases) has an archive pe
 |---|---|
 | Linux x86-64 | `heretix-cli_linux_amd64.tar.gz` |
 | Linux ARM64 | `heretix-cli_linux_arm64.tar.gz` |
+| macOS Apple Silicon | `heretix-cli_darwin_arm64.tar.gz` |
 | Windows x86-64 | `heretix-cli_windows_amd64.zip` |
 
 On Linux:
@@ -23,6 +24,20 @@ tar xzf heretix-cli_linux_amd64.tar.gz heretix-cli
 sudo install -m 0755 heretix-cli /usr/local/bin/
 heretix-cli --version
 ```
+
+On macOS (Apple Silicon; there is no build for Intel Macs):
+
+```bash
+BASE=https://github.com/TITeee/heretix-cli/releases/latest/download
+curl -fsSLO $BASE/heretix-cli_darwin_arm64.tar.gz
+curl -fsSLO $BASE/checksums.txt
+grep darwin_arm64 checksums.txt | shasum -a 256 -c    # → heretix-cli_darwin_arm64.tar.gz: OK
+tar xzf heretix-cli_darwin_arm64.tar.gz heretix-cli
+sudo install -m 0755 heretix-cli /usr/local/bin/
+heretix-cli --version
+```
+
+The binary is signed through `checksums.txt` (see below) but not notarized by Apple. A file downloaded with `curl` runs as is. One downloaded with a browser carries a quarantine mark and Gatekeeper refuses its first run; clear it with `xattr -d com.apple.quarantine heretix-cli`.
 
 On Windows (PowerShell):
 
@@ -62,4 +77,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o heretix-cli .
 
 # Windows
 GOOS=windows GOARCH=amd64 go build -o heretix-cli.exe .
+
+# macOS (Apple Silicon)
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o heretix-cli .
 ```
