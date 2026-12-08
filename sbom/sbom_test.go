@@ -899,3 +899,20 @@ func TestWordPressPURL(t *testing.T) {
 		}
 	}
 }
+
+// A runtime outside any package manager gets a pkg:generic PURL of its own per
+// runtime; the component name stays the heretix-api catalog name.
+func TestRuntimePURLs(t *testing.T) {
+	for _, c := range []struct {
+		p    inventory.Package
+		want string
+	}{
+		{inventory.Package{Name: "Node.js", Version: "22.23.5", Ecosystem: "product", Source: "nodejs-install"}, "pkg:generic/nodejs/node@22.23.5"},
+		{inventory.Package{Name: "Python", Version: "3.13.18", Ecosystem: "product", Source: "python-install"}, "pkg:generic/python/cpython@3.13.18"},
+		{inventory.Package{Name: "Java", Version: "21.0.13.1", Source: "java-install"}, "pkg:generic/java/java@21.0.13.1"},
+	} {
+		if got := PackagePURL(c.p, "debian"); got != c.want {
+			t.Errorf("%s: PURL = %s, want %s", c.p.Name, got, c.want)
+		}
+	}
+}

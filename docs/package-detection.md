@@ -17,6 +17,7 @@ How `collect` finds packages in each ecosystem, and how it tags packages that ar
 | Cargo (Rust) | `Cargo.lock`, registry crates only | Linux / Windows |
 | Bundler (Ruby) | `Gemfile.lock`, gems from rubygems.org only | Linux / Windows |
 | WordPress | Core, plugins and themes of every site under the scan path: `wp-includes/version.php` and the headers of `wp-content/plugins` and `wp-content/themes` — see [WordPress](#wordpress) | Linux / Windows |
+| Runtimes outside a package manager | Node.js, Python and Java unpacked or built from source (the official `node`, `python` and `eclipse-temurin` images, nvm, pyenv), read from files the install writes — see [Runtimes](#runtimes-outside-a-package-manager) | Linux / Windows (Java) |
 | Maven (Java) | `pom.xml` / fallback: `mvn dependency:tree` | Linux / Windows |
 | Gradle (Java/Kotlin) | `gradle.lockfile` / `build.gradle` / `build.gradle.kts` | Linux / Windows |
 | Java artifacts | `*.jar`, `*.war`, `*.ear` — reads `META-INF/maven/*/pom.properties`, recurses into `WEB-INF/lib` and `BOOT-INF/lib` | Linux / Windows |
@@ -73,6 +74,22 @@ A site is a directory with `wp-includes/version.php`; every site under the scan 
 - **Every installed plugin and theme is reported, active or not.** Which ones are active is in the site's database, which a file scan does not read, and the files of an inactive plugin can still be requested directly.
 - All are `direct`. Dependencies are what the headers record: a plugin's `Requires Plugins:` (WordPress 6.5 and later) and a child theme's `Template:`, each to that plugin or theme on the same site when it is installed. `license` and the supplier come from the `License:` and `Author:` headers.
 - Not read: must-use plugins (`wp-content/mu-plugins`), drop-ins, and a `wp-content` moved elsewhere with `WP_CONTENT_DIR` or `WP_PLUGIN_DIR`. A plugin's own bundled libraries (`vendor/`, `node_modules`) are found by the Composer and npm collectors, as packages of their own.
+
+
+## Runtimes outside a package manager
+
+The `runtimes` collector finds language runtimes that no package database lists: Node.js and Python under `/usr/local` in the official `node` and `python` images, Java under `/opt/java/openjdk` in `eclipse-temurin`, and the versions nvm and pyenv install in a home directory. Without it the runtime itself is never checked, only the packages around it. Nothing is run; each is read from a file its install writes, and the executable has to be beside it, so headers alone (node-gyp's cache of them) are not a runtime:
+
+| Runtime | Read from | Requires | Name, ecosystem | PURL |
+|---|---|---|---|---|
+| Node.js | `<root>/include/node/node_version.h` | `<root>/bin/node` | `Node.js`, `product` | `pkg:generic/nodejs/node@22.23.5` |
+| Python | `<root>/include/python3.X/patchlevel.h` (`PY_VERSION`) | `<root>/bin/python3.X` | `Python`, `product` | `pkg:generic/python/cpython@3.13.18` |
+| Java | `<root>/release` (`JAVA_VERSION`, supplier from `IMPLEMENTOR`) | `<root>/bin/java` | `Java`, none | `pkg:generic/java/java@21.0.13.1` |
+
+- Node.js and Python are named as their heretix-api product catalog entries, with the ecosystem `product`, which heretix-api searches in NVD and the CVE records. heretix-api 0.11.0 and heretix-management 0.13.0 or later are needed; an older heretix-api finds nothing for them, and an older heretix-management imports them as not scanned.
+- **Java is listed but not checked**, and `collect` and `scan` warn about each one. NVD names only the exact Oracle releases a Java CVE affects (`21.0.12.1`), which an OpenJDK build such as Temurin `21.0.13.1` never matches, so a check would come back empty and read as "no vulnerabilities".
+- A runtime an OS package installed (the distro's `nodejs-devel` owns `/usr/include/node/node_version.h`) is marked OS-managed, like a language package whose file an OS package owns, and is checked through the OS package instead.
+- Not read: Node.js on Windows (its installer ships no headers), Python on Windows (`include/patchlevel.h` without a version directory), and runtimes inside `node_modules`.
 
 ## Non-runtime packages
 

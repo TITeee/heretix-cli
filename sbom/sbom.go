@@ -391,6 +391,14 @@ func PackagePURL(p inventory.Package, osID string) string {
 		// as the distro descriptor osComponent writes, so typed that way the
 		// OS would never be checked.
 		return fmt.Sprintf("pkg:generic/microsoft/%s@%s", url.PathEscape(p.Name), p.Version)
+	case "nodejs-install":
+		// A runtime outside any package manager (collector.RuntimesCollector).
+		// The component's name is the heretix-api catalog name ("Node.js").
+		return "pkg:generic/nodejs/node@" + p.Version
+	case "python-install":
+		return "pkg:generic/python/cpython@" + p.Version
+	case "java-install":
+		return "pkg:generic/java/java@" + p.Version
 	}
 
 	// WordPress software is named "<kind>:<slug>" (core:wordpress,
