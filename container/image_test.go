@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -309,5 +310,22 @@ func TestExtractImageWithRejectsABadPlatform(t *testing.T) {
 		if _, err := parsePlatform(good); err != nil {
 			t.Errorf("parsePlatform(%q): %v", good, err)
 		}
+	}
+}
+
+// unexportedImage stands for an image whose daemon export lacks its config and layers:
+// its digest cannot be read.
+type unexportedImage struct{ v1.Image }
+
+func (unexportedImage) Digest() (v1.Hash, error) {
+	return v1.Hash{}, errors.New("file blobs/sha256/5d515f82 not found in tar")
+}
+
+func TestDaemonImageReadable(t *testing.T) {
+	if !daemonImageReadable(empty.Image, false) {
+		t.Error("a readable image was rejected")
+	}
+	if daemonImageReadable(unexportedImage{empty.Image}, false) {
+		t.Error("an image whose export lacks its blobs was taken from the daemon")
 	}
 }

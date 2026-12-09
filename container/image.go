@@ -112,6 +112,9 @@ func ExtractImageWith(ctx context.Context, imageRef string, opts Options) (strin
 // When a platform is wanted, an image in the daemon of another platform is not taken.
 func loadImage(ctx context.Context, ref name.Reference, want *v1.Platform, verbose bool) (v1.Image, Info, error) {
 	reason := ""
+	// The platform of an image the daemon has but could not export: pulled again for
+	// that platform, not DefaultPlatform, when none was asked for.
+	daemonPlatform := ""
 	daemonOpts := []daemon.Option{daemon.WithContext(ctx)}
 	if c, err := dockerClient(); err == nil {
 		daemonOpts = append(daemonOpts, daemon.WithClient(c))
@@ -126,6 +129,10 @@ func loadImage(ctx context.Context, ref name.Reference, want *v1.Platform, verbo
 	case want != nil && !platformMatches(img, want):
 		reason = fmt.Sprintf("the image in the Docker daemon is %s, not the %s asked for", platformOf(img), platformString(want))
 		img = nil
+	case !daemonImageReadable(img, verbose):
+		daemonPlatform = platformOf(img)
+		reason = "the Docker daemon could not export the image"
+		img = nil
 	default:
 		if verbose {
 			fmt.Fprintf(os.Stderr, "[container] loaded %s from local Docker daemon\n", ref)
@@ -137,6 +144,9 @@ func loadImage(ctx context.Context, ref name.Reference, want *v1.Platform, verbo
 	// is DefaultPlatform, not the machine's own: say so, since the packages of another
 	// platform can differ in name and version.
 	pull := want
+	if pull == nil && daemonPlatform != "" {
+		pull, _ = parsePlatform(daemonPlatform)
+	}
 	if pull == nil {
 		pull, _ = parsePlatform(DefaultPlatform)
 	}
@@ -156,6 +166,23 @@ func loadImage(ctx context.Context, ref name.Reference, want *v1.Platform, verbo
 		notice += " Use --platform to choose another."
 	}
 	return img, Info{FromRegistry: true, Notice: notice}, nil
+}
+
+// daemonImageReadable reports whether the image the daemon hands out can be read. The
+// platform comes from the daemon's inspect API, but the manifest and layers from its
+// export (docker save), which can be incomplete: Docker 29 with the containerd image
+// store exports only the image index and one manifest, without the config and layers, for
+// a multi-platform image whose index also lists a Windows image
+// (mcr.microsoft.com/dotnet/samples:aspnetapp), and reports success. The digest is read
+// from that export, so it fails here rather than after the image was taken.
+func daemonImageReadable(img v1.Image, verbose bool) bool {
+	if _, err := img.Digest(); err != nil {
+		if verbose {
+			fmt.Fprintf(os.Stderr, "[container] the daemon's export of the image is unreadable (%v), pulling from registry...\n", err)
+		}
+		return false
+	}
+	return true
 }
 
 // dockerClient connects to the Docker daemon the way the docker command does: DOCKER_HOST
