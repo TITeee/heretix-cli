@@ -41,6 +41,8 @@ var sourceEcosystem = map[string]string{
 	"composer.lock":      "composer",
 	"Cargo.lock":         "crates.io",
 	"Gemfile.lock":       "RubyGems",
+	"deps.json":          "NuGet",
+	"packages.lock.json": "NuGet",
 	"wordpress":          "WordPress",
 	"pom.xml":            "Maven",
 	"build.gradle":       "Maven",

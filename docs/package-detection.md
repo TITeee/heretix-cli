@@ -16,6 +16,7 @@ How `collect` finds packages in each ecosystem, and how it tags packages that ar
 | Composer (PHP) | `composer.lock` | Linux / Windows |
 | Cargo (Rust) | `Cargo.lock`, registry crates only | Linux / Windows |
 | Bundler (Ruby) | `Gemfile.lock`, gems from rubygems.org only | Linux / Windows |
+| NuGet (.NET) | `*.deps.json` of every built or published application and of the shared frameworks (the .NET runtime itself, as `Microsoft.NETCore.App.Runtime.<rid>`), and `packages.lock.json` — see [NuGet](#nuget-net) | Linux / Windows |
 | WordPress | Core, plugins and themes of every site under the scan path: `wp-includes/version.php` and the headers of `wp-content/plugins` and `wp-content/themes` — see [WordPress](#wordpress) | Linux / Windows |
 | Runtimes outside a package manager | Node.js, Python and Java unpacked or built from source (the official `node`, `python` and `eclipse-temurin` images, nvm, pyenv), read from files the install writes — see [Runtimes](#runtimes-outside-a-package-manager) | Linux / Windows (Java) |
 | Maven (Java) | `pom.xml` / fallback: `mvn dependency:tree` | Linux / Windows |
@@ -75,6 +76,20 @@ A site is a directory with `wp-includes/version.php`; every site under the scan 
 - All are `direct`. Dependencies are what the headers record: a plugin's `Requires Plugins:` (WordPress 6.5 and later) and a child theme's `Template:`, each to that plugin or theme on the same site when it is installed. `license` and the supplier come from the `License:` and `Author:` headers.
 - Not read: must-use plugins (`wp-content/mu-plugins`), drop-ins, and a `wp-content` moved elsewhere with `WP_CONTENT_DIR` or `WP_PLUGIN_DIR`. A plugin's own bundled libraries (`vendor/`, `node_modules`) are found by the Composer and npm collectors, as packages of their own.
 
+
+## NuGet (.NET)
+
+The `nuget` collector reads two files, each a list of resolved packages with their dependencies:
+
+| File | Where | What it lists |
+|---|---|---|
+| `<app>.deps.json` | Next to every built or published application (`dotnet build`, `dotnet publish`), and in each shared framework of a dotnet install (`shared/Microsoft.NETCore.App/<version>/`, `shared/Microsoft.AspNetCore.App/<version>/`) | What the application runs with. A shared framework's file names the runtime itself as a package (`Microsoft.NETCore.App.Runtime.linux-x64`), as GitHub's advisories for .NET name it, so the runtime is checked too. A self-contained application's runtime pack (`runtimepack.Microsoft.NETCore.App.Runtime.linux-x64`) is reported under the same name, without its `runtimepack.` prefix |
+| `packages.lock.json` | A project's source directory, when `RestorePackagesWithLockFile` is on | Every package restored, per target framework, including development-only ones |
+
+- Only libraries of type `package` and `runtimepack` are reported: `project` is the application or another project of the solution, and `reference` an assembly that came with no package.
+- `direct` is what the application's own project depends on (`.deps.json`) or the lockfile's `Direct` type. A `.deps.json` holds no development-only packages, so its packages are all required.
+- A .NET SDK installs tools of its own (MSBuild, NuGet, Roslyn, `dotnet-format`), each with a `.deps.json`, so an SDK image lists a few hundred packages. A dotnet installed from an OS package (`dotnet-runtime-8.0` on Ubuntu, RHEL) has its files owned by that package, and is marked OS-managed.
+- Not read: `packages.config` and `project.assets.json`, and .NET Framework applications, which have no `.deps.json`.
 
 ## Runtimes outside a package manager
 

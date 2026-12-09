@@ -37,6 +37,8 @@ var ecosystemToPURLType = map[string]string{
 	"composer.lock":      "composer",
 	"Cargo.lock":         "cargo",
 	"Gemfile.lock":       "gem",
+	"deps.json":          "nuget",
+	"packages.lock.json": "nuget",
 	"wordpress":          "wordpress",
 	"pom.xml":            "maven",
 	"build.gradle":       "maven",
@@ -299,15 +301,17 @@ func GenerateCycloneDX(inv *inventory.Inventory, gen Generator) *cdx.BOM {
 // when they read a package database and say so per package (DepsResolved),
 // while an SBOM built from a package list by a contrib converter has none.
 var dependencyGraphSources = map[string]bool{
-	"package-lock.json": true,
-	"pnpm-lock.yaml":    true,
-	"uv.lock":           true,
-	"poetry.lock":       true,
-	"go.mod":            true,
-	"dist-info":         true,
-	"composer.lock":     true,
-	"Cargo.lock":        true,
-	"Gemfile.lock":      true,
+	"package-lock.json":  true,
+	"pnpm-lock.yaml":     true,
+	"uv.lock":            true,
+	"poetry.lock":        true,
+	"go.mod":             true,
+	"dist-info":          true,
+	"composer.lock":      true,
+	"Cargo.lock":         true,
+	"Gemfile.lock":       true,
+	"deps.json":          true,
+	"packages.lock.json": true,
 }
 
 // uniqueByPURL collapses packages that resolve to the same PURL into a single
