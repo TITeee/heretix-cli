@@ -4,9 +4,14 @@ package collector
 
 import (
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
+	"unsafe"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -56,4 +61,74 @@ func readWindowsVersion() (windowsVersion, error) {
 		v.UBR, v.HasUBR = ubr, true
 	}
 	return v, nil
+}
+
+// readDotNetFramework reads which .NET Framework releases are installed (the
+// NDP keys) and the file versions of the DLLs in each runtime's directory.
+// Windows Server 2016 and later are 64-bit only, so Framework64 holds them.
+func readDotNetFramework() (dotNetFrameworkInstall, error) {
+	const ndp = `SOFTWARE\Microsoft\NET Framework Setup\NDP`
+	var in dotNetFrameworkInstall
+	root := filepath.Join(os.Getenv("WINDIR"), "Microsoft.NET", "Framework64")
+
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, ndp+`\v4\Full`, registry.QUERY_VALUE|registry.WOW64_64KEY); err == nil {
+		if release, _, err := k.GetIntegerValue("Release"); err == nil {
+			in.Has4, in.Release4 = true, release
+			in.Dir4 = filepath.Join(root, "v4.0.30319")
+			in.Versions4 = dllVersions(in.Dir4)
+		}
+		k.Close()
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, ndp+`\v3.5`, registry.QUERY_VALUE|registry.WOW64_64KEY); err == nil {
+		if install, _, err := k.GetIntegerValue("Install"); err == nil && install == 1 {
+			in.Has35 = true
+			in.Dir35 = filepath.Join(root, "v2.0.50727")
+			in.Versions35 = dllVersions(in.Dir35)
+		}
+		k.Close()
+	}
+	if !in.Has4 && !in.Has35 {
+		return in, errors.New("no .NET Framework 3.5 or 4.x registration found")
+	}
+	return in, nil
+}
+
+// dllVersions reads the file version resource of each DLL directly in dir.
+// A file without one is skipped.
+func dllVersions(dir string) []fileVersion {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var versions []fileVersion
+	for _, e := range entries {
+		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".dll") {
+			continue
+		}
+		if v, ok := readFileVersion(filepath.Join(dir, e.Name())); ok {
+			versions = append(versions, v)
+		}
+	}
+	return versions
+}
+
+func readFileVersion(path string) (fileVersion, bool) {
+	var zero windows.Handle
+	size, err := windows.GetFileVersionInfoSize(path, &zero)
+	if err != nil || size == 0 {
+		return fileVersion{}, false
+	}
+	buf := make([]byte, size)
+	if err := windows.GetFileVersionInfo(path, 0, size, unsafe.Pointer(&buf[0])); err != nil {
+		return fileVersion{}, false
+	}
+	var fixed *windows.VS_FIXEDFILEINFO
+	n := uint32(unsafe.Sizeof(*fixed))
+	if err := windows.VerQueryValue(unsafe.Pointer(&buf[0]), `\`, unsafe.Pointer(&fixed), &n); err != nil || fixed == nil {
+		return fileVersion{}, false
+	}
+	return fileVersion{
+		fixed.FileVersionMS >> 16, fixed.FileVersionMS & 0xffff,
+		fixed.FileVersionLS >> 16, fixed.FileVersionLS & 0xffff,
+	}, true
 }

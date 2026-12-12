@@ -384,10 +384,12 @@ func PackagePURL(p inventory.Package, osID string) string {
 		return purl
 	case "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "npm-global", "pnpm-global", "pnpm-virtual-store":
 		return npmPURL(p.Name, p.Version)
-	case "windows-registry":
-		// PURL has no type for Windows itself. The name stays MSRC's product
-		// name ("Windows Server 2022 (Server Core installation)"), which is
-		// what heretix-api matches on, percent-encoded.
+	case "windows-registry", "windows-files":
+		// PURL has no type for Windows itself, nor for the .NET Framework that
+		// ships with it. The name stays MSRC's product name ("Windows Server
+		// 2022 (Server Core installation)", "Microsoft .NET Framework 4.8.1 on
+		// Windows Server 2025"), which is what heretix-api matches on,
+		// percent-encoded.
 		//
 		// Its component is a "library" like every other package, although
 		// "operating-system" would describe it better: FromCycloneDX and

@@ -13,3 +13,7 @@ func readWindowsVersion() (windowsVersion, error) {
 func readWindowsFeatures() ([]string, error) {
 	return nil, errors.New("not running on Windows")
 }
+
+func readDotNetFramework() (dotNetFrameworkInstall, error) {
+	return dotNetFrameworkInstall{}, errors.New("not running on Windows")
+}

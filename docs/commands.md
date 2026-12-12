@@ -21,7 +21,7 @@ sudo heretix-cli collect --skip npm,pypi --verbose
 # A directory has no processes: no root needed
 heretix-cli collect --output packages.json --scan-path /srv
 
-# Collect only the Windows Server OS (on a Windows Server host)
+# Collect only the Windows Server OS and its .NET Framework (on a Windows Server host)
 heretix-cli collect --only windows
 
 # Scan a Docker image

@@ -568,6 +568,27 @@ func TestWindowsServerPURLAndRoundTrip(t *testing.T) {
 	}
 }
 
+// The .NET Framework of a Windows Server gets the same generic Microsoft PURL,
+// named as MSRC's product per release, and survives a round trip.
+func TestDotNetFrameworkPURLAndRoundTrip(t *testing.T) {
+	inv := &inventory.Inventory{
+		OS: inventory.OSInfo{ID: "windows", VersionID: "10.0.26100.34034"},
+		Packages: []inventory.Package{
+			{Name: "Microsoft .NET Framework 4.8.1 on Windows Server 2025", Version: "4.8.9366.0", Ecosystem: "advisory",
+				Source: "windows-files", Location: `C:\Windows\Microsoft.NET\Framework64\v4.0.30319`},
+		},
+	}
+	want := "pkg:generic/microsoft/Microsoft%20.NET%20Framework%204.8.1%20on%20Windows%20Server%202025@4.8.9366.0"
+	if got := PackagePURL(inv.Packages[0], "windows"); got != want {
+		t.Errorf("PackagePURL() = %q, want %q", got, want)
+	}
+	got := FromCycloneDX(GenerateCycloneDX(inv, testGenerator)).Packages
+	if len(got) != 1 || got[0].Name != inv.Packages[0].Name || got[0].Version != inv.Packages[0].Version ||
+		got[0].Ecosystem != "advisory" || got[0].Source != "windows-files" {
+		t.Errorf("round trip = %+v, want %+v", got, inv.Packages[0])
+	}
+}
+
 // The installed features travel with the OS package, and "none installed"
 // stays distinct from "not read".
 func TestRoundTripPreservesWindowsFeatures(t *testing.T) {

@@ -38,7 +38,8 @@ type windowsVersion struct {
 // package, named as MSRC names the product ("Windows Server 2022", or
 // "Windows Server 2022 (Server Core installation)") and versioned by its full
 // OS build including the UBR ("10.0.20348.5761"). heretix-api matches it
-// against the build of the update that fixes each CVE.
+// against the build of the update that fixes each CVE. Each .NET Framework
+// release installed on the server is another package (dotnet_framework.go).
 //
 // It describes the live host, so it only runs for a scan of the filesystem
 // root, like the global npm and pip fallbacks (see isFilesystemRoot).
@@ -78,7 +79,25 @@ func (c *WindowsCollector) Collect(scanPath string, verbose bool, isContainer bo
 			log.Printf("[windows] %d optional features installed", len(features))
 		}
 	}
-	return []inventory.Package{p}, nil
+	pkgs := []inventory.Package{p}
+	// Best effort as well: the OS is checked either way.
+	if dn, err := readDotNetFramework(); err != nil {
+		if verbose {
+			log.Printf("[windows] .NET Framework not read: %v", err)
+		}
+	} else {
+		more, warnings := dotNetFrameworkPackages(windowsServerReleases[v.Build], dn)
+		for _, w := range warnings {
+			log.Printf("Warning: %s", w)
+		}
+		if verbose {
+			for _, d := range more {
+				log.Printf("[windows] %s %s", d.Name, d.Version)
+			}
+		}
+		pkgs = append(pkgs, more...)
+	}
+	return pkgs, nil
 }
 
 // parseWindowsFeatures reads the feature names readWindowsFeatures' query
