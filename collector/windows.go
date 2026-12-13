@@ -97,6 +97,23 @@ func (c *WindowsCollector) Collect(scanPath string, verbose bool, isContainer bo
 		}
 		pkgs = append(pkgs, more...)
 	}
+	// And Exchange Server, when the server has it.
+	if ex, err := readExchange(); err != nil {
+		if verbose {
+			log.Printf("[windows] Exchange Server not read: %v", err)
+		}
+	} else {
+		more, warning := exchangePackage(ex)
+		if warning != "" {
+			log.Printf("Warning: %s", warning)
+		}
+		if verbose {
+			for _, d := range more {
+				log.Printf("[windows] %s %s", d.Name, d.Version)
+			}
+		}
+		pkgs = append(pkgs, more...)
+	}
 	return pkgs, nil
 }
 

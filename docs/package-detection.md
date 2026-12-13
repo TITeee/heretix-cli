@@ -22,7 +22,7 @@ How `collect` finds packages in each ecosystem, and how it tags packages that ar
 | Maven (Java) | `pom.xml` / fallback: `mvn dependency:tree` | Linux / Windows |
 | Gradle (Java/Kotlin) | `gradle.lockfile` / `build.gradle` / `build.gradle.kts` | Linux / Windows |
 | Java artifacts | `*.jar`, `*.war`, `*.ear` — reads `META-INF/maven/*/pom.properties`, recurses into `WEB-INF/lib` and `BOOT-INF/lib` | Linux / Windows |
-| Windows Server (beta) | The registry: release, installation type and OS build including the UBR, and the .NET Framework releases installed with the highest file version of each runtime — see [Windows Server](#windows-server-beta)* | Windows only |
+| Windows Server (beta) | The registry: release, installation type and OS build including the UBR, the .NET Framework releases installed with the highest file version of each runtime, and Exchange Server with its build — see [Windows Server](#windows-server-beta)* | Windows only |
 
 \* Only runs for a whole-system scan (`--scan-path` at the filesystem root, the default with no `--image`): skipped for `--image`/`--dockerfile` scans and for any `--scan-path` narrower than the root, since `pip`/`npm`/`pnpm` here always query this process's own host environment regardless of `--scan-path` — never the extracted image or the scanned subdirectory.
 
@@ -61,12 +61,23 @@ Each .NET Framework release installed on the server is a package of its own, nam
 
 Microsoft gives the fix of each .NET CVE as the file version its update brings. An update replaces only some of the runtime's files (on a Windows Server 2025 with the December 2026 update, `clr.dll` was at `4.8.9366.0` and `System.Xml.dll` still at `4.8.9363.0`), so the highest version is the update the server has. The registry's own `Version` value (`4.8.09221`) names the release and does not change with updates. A 4.x release older than 4.6.2, or a release whose directory gives no file version, is left out with a warning.
 
+Exchange Server, when the server has it, is one package named as heretix-api stores MSRC's products:
+
+| Field | Value |
+|---|---|
+| Name | `Microsoft Exchange Server`. It is present when `HKLM\SOFTWARE\Microsoft\ExchangeServer\v15\Setup` exists |
+| Version | The file version of `Bin\ExSetup.exe` under the install directory (`MsiInstallPath`, by default `C:\Program Files\Microsoft\Exchange Server\V15`): `15.2.1544.25`. The third number is the cumulative update and each security update raises the fourth, so heretix-api judges the build against the fix of its own cumulative update. The build Exchange reports about itself (`AdminDisplayVersion`) can lag behind an update, so it is not used |
+| Ecosystem / source | `advisory` / `windows-files` |
+| PURL | `pkg:generic/microsoft/Microsoft%20Exchange%20Server@15.2.1544.25` |
+
+An Exchange whose `ExSetup.exe` version cannot be read, or that is not a 15.x build, is left out with a warning. A build on a cumulative update heretix-api has no fix for (out of support) is flagged in the response's `coverage.unknownBuild`, since an empty result there says nothing.
+
 What is left out:
 
 - A client Windows (`InstallationType` = `Client`) and Nano Server report nothing.
 - A Windows Server release heretix-api has no data for (2012 R2 and older, the semi-annual channel releases) is left out with a warning, so that a clean report is not read as a checked OS. So is a server whose UBR cannot be read: without it, every CVE since the release would be reported.
 - `check` and `scan` report every CVE fixed for the release, including those of server roles the server does not run (DNS Server, DHCP Server, ...): the fix is the same cumulative update, but such a CVE cannot be exploited without the role. heretix-api names the features each such CVE needs, and heretix-management uses the installed features above to set those findings aside as not affected. Only the roles heretix-api can recognise are judged this way: DNS Server, DHCP Server, Routing and Remote Access, AD FS, NPS, Message Queuing, Remote Desktop Gateway, WSUS, IIS, AD CS, Windows Deployment Services, Remote Desktop Licensing, Fax Server, OCSP responder and Network File System. A CVE in Hyper-V, AD DS, Failover Cluster, Print Spooler, SMB, Remote Desktop, WebDAV, iSCSI or the operating system itself always applies (see heretix-api's [data-sources.md](https://github.com/TITeee/heretix-api/blob/main/docs/data-sources.md#microsoft-windows-server) for the full table and the reasons).
-- The limits of the matching itself (CVEs fixed before March 2021, hotpatch-track servers, SQL Server, Exchange and other Microsoft products) are listed in heretix-api's known issues.
+- The limits of the matching itself (CVEs fixed before March 2021, hotpatch-track servers, SQL Server and other Microsoft products) are listed in heretix-api's known issues.
 
 A server many months behind can match thousands of CVEs, more than heretix-api returns for one package. heretix-api then returns the most severe ones, and `check` and `scan` print a warning naming the package and how many it matched.
 

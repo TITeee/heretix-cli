@@ -93,6 +93,26 @@ func readDotNetFramework() (dotNetFrameworkInstall, error) {
 	return in, nil
 }
 
+// readExchange reads whether Exchange Server is installed (its setup key) and
+// the file version of ExSetup.exe, which carries the build.
+func readExchange() (exchangeInstall, error) {
+	var in exchangeInstall
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\ExchangeServer\v15\Setup`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		// No such key is a server without Exchange, not an error.
+		return in, nil
+	}
+	defer k.Close()
+	in.Installed = true
+	dir, _, err := k.GetStringValue("MsiInstallPath")
+	if err != nil || dir == "" {
+		dir = filepath.Join(os.Getenv("ProgramFiles"), "Microsoft", "Exchange Server", "V15")
+	}
+	in.Dir = dir
+	in.Version, in.HasVersion = readFileVersion(filepath.Join(dir, "Bin", "ExSetup.exe"))
+	return in, nil
+}
+
 // dllVersions reads the file version resource of each DLL directly in dir.
 // A file without one is skipped.
 func dllVersions(dir string) []fileVersion {
