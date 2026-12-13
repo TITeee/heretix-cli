@@ -114,6 +114,23 @@ func (c *WindowsCollector) Collect(scanPath string, verbose bool, isContainer bo
 		}
 		pkgs = append(pkgs, more...)
 	}
+	// And the SQL Server instances, when the server has any.
+	if instances, err := readSQLServer(); err != nil {
+		if verbose {
+			log.Printf("[windows] SQL Server not read: %v", err)
+		}
+	} else {
+		more, warnings := sqlServerPackages(instances)
+		for _, w := range warnings {
+			log.Printf("Warning: %s", w)
+		}
+		if verbose {
+			for _, d := range more {
+				log.Printf("[windows] %s %s", d.Name, d.Version)
+			}
+		}
+		pkgs = append(pkgs, more...)
+	}
 	return pkgs, nil
 }
 

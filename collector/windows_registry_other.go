@@ -14,6 +14,10 @@ func readWindowsFeatures() ([]string, error) {
 	return nil, errors.New("not running on Windows")
 }
 
+func readSQLServer() ([]sqlServerInstance, error) {
+	return nil, errors.New("not running on Windows")
+}
+
 func readExchange() (exchangeInstall, error) {
 	return exchangeInstall{}, errors.New("not running on Windows")
 }

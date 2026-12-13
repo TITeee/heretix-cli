@@ -113,6 +113,39 @@ func readExchange() (exchangeInstall, error) {
 	return in, nil
 }
 
+// readSQLServer reads the SQL Server database engine instances: the names of
+// "Instance Names\SQL" give each instance's setup key ("MSSQL16.MSSQLSERVER"),
+// and its Setup key the build (PatchLevel) and the install directory. A server
+// without SQL Server has no such key, which is not an error.
+func readSQLServer() ([]sqlServerInstance, error) {
+	const root = `SOFTWARE\Microsoft\Microsoft SQL Server`
+	names, err := registry.OpenKey(registry.LOCAL_MACHINE, root+`\Instance Names\SQL`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return nil, nil
+	}
+	defer names.Close()
+	// Value names are the instance names, their data the key ("MSSQL16.MSSQLSERVER").
+	valueNames, err := names.ReadValueNames(-1)
+	if err != nil {
+		return nil, err
+	}
+	var instances []sqlServerInstance
+	for _, name := range valueNames {
+		id, _, err := names.GetStringValue(name)
+		if err != nil || id == "" {
+			continue
+		}
+		in := sqlServerInstance{Name: name}
+		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, root+`\`+id+`\Setup`, registry.QUERY_VALUE|registry.WOW64_64KEY); err == nil {
+			in.PatchLevel, _, _ = k.GetStringValue("PatchLevel")
+			in.Dir, _, _ = k.GetStringValue("SQLPath")
+			k.Close()
+		}
+		instances = append(instances, in)
+	}
+	return instances, nil
+}
+
 // dllVersions reads the file version resource of each DLL directly in dir.
 // A file without one is skipped.
 func dllVersions(dir string) []fileVersion {

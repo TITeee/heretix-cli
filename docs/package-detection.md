@@ -22,7 +22,7 @@ How `collect` finds packages in each ecosystem, and how it tags packages that ar
 | Maven (Java) | `pom.xml` / fallback: `mvn dependency:tree` | Linux / Windows |
 | Gradle (Java/Kotlin) | `gradle.lockfile` / `build.gradle` / `build.gradle.kts` | Linux / Windows |
 | Java artifacts | `*.jar`, `*.war`, `*.ear` — reads `META-INF/maven/*/pom.properties`, recurses into `WEB-INF/lib` and `BOOT-INF/lib` | Linux / Windows |
-| Windows Server (beta) | The registry: release, installation type and OS build including the UBR, the .NET Framework releases installed with the highest file version of each runtime, and Exchange Server with its build — see [Windows Server](#windows-server-beta)* | Windows only |
+| Windows Server (beta) | The registry: release, installation type and OS build including the UBR, the .NET Framework releases installed with the highest file version of each runtime, Exchange Server with its build, and SQL Server instances with their builds — see [Windows Server](#windows-server-beta)* | Windows only |
 
 \* Only runs for a whole-system scan (`--scan-path` at the filesystem root, the default with no `--image`): skipped for `--image`/`--dockerfile` scans and for any `--scan-path` narrower than the root, since `pip`/`npm`/`pnpm` here always query this process's own host environment regardless of `--scan-path` — never the extracted image or the scanned subdirectory.
 
@@ -71,6 +71,18 @@ Exchange Server, when the server has it, is one package named as heretix-api sto
 | PURL | `pkg:generic/microsoft/Microsoft%20Exchange%20Server@15.2.1544.25` |
 
 An Exchange whose `ExSetup.exe` version cannot be read, or that is not a 15.x build, is left out with a warning. A build on a cumulative update heretix-api has no fix for (out of support) is flagged in the response's `coverage.unknownBuild`, since an empty result there says nothing.
+
+Each SQL Server database engine instance on the server is a package, with the build of the instance:
+
+| Field | Value |
+|---|---|
+| Name | `Microsoft SQL Server`. The instances are the values of `HKLM\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL`, each pointing to its own key (`MSSQL16.MSSQLSERVER`) |
+| Version | The `PatchLevel` of the instance's `Setup` key: `16.0.4335.5`. The first number is the release (16 is 2022) and the third tells the security-only track (GDR, builds up to 2999) from the cumulative updates (3000 and up), so heretix-api judges the instance by the fix of its own track |
+| Ecosystem / source | `advisory` / `windows-registry` |
+| Location | The instance's `SQLPath`. Instances of one server are told apart by it |
+| PURL | `pkg:generic/microsoft/Microsoft%20SQL%20Server@16.0.4335.5` |
+
+An instance whose `PatchLevel` cannot be read is left out with a warning naming it. A build of a release that is out of support (2014 and older) is flagged in the response's `coverage.unknownBuild`. Integration Services, Reporting Services, the management tools and the drivers are separate products and are not reported.
 
 What is left out:
 
