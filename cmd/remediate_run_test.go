@@ -308,6 +308,12 @@ func TestRemediationJSONHasTheAgreedShape(t *testing.T) {
 	if alerts["before"].(map[string]any)["open"].(float64) != 148 || alerts["after"].(map[string]any)["open"].(float64) != 137 {
 		t.Errorf("alerts = %v", alerts)
 	}
+	for _, s := range res["steps"].([]any) {
+		step := s.(map[string]any)
+		if _, ok := step["key"]; ok || step["sourcePackage"] != "openssl" {
+			t.Errorf("a step is named by its source package, without the plan's key: %v", step)
+		}
+	}
 	if res["options"].(map[string]any)["onlyKev"] != true {
 		t.Errorf("options = %v", res["options"])
 	}

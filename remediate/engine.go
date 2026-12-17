@@ -68,7 +68,9 @@ type PackageResult struct {
 
 // StepResult is one plan step as the host saw it and treated it.
 type StepResult struct {
-	Key           string       `json:"key"`
+	// Key is heretix-management's grouping key for the step, used to match it to the plan. It is
+	// left out of --json: it repeats SourcePackage and is not a name (it carries a NUL).
+	Key           string       `json:"-"`
 	SourcePackage string       `json:"sourcePackage"`
 	Manager       string       `json:"manager"`
 	Findings      StepFindings `json:"findings"`
