@@ -161,6 +161,59 @@ Nothing was imported (dry run).
 
 Assets are matched by hostname alone, so a wrong `--name` or `--hostname` would quietly update a different asset; an unexpectedly large removal count usually means the scan covered the wrong path or image.
 
+## Apply OS updates (`remediate`)
+
+Reads the OS updates heretix-management has planned for this host and applies them with the host's own package manager (`apt-get` or `dnf`), then checks that each one took effect. **By default it only checks: nothing on the host changes until you pass `--apply`.**
+
+```bash
+export HERETIX_MANAGEMENT_URL=https://heretix.example.com
+export HERETIX_MANAGEMENT_TOKEN=hx_xxx
+
+sudo -E heretix-cli remediate                    # show the plan and simulate it; changes nothing
+sudo -E heretix-cli remediate --apply            # apply, after one confirmation
+sudo -E heretix-cli remediate --apply --yes --only kev   # unattended: only updates that fix known exploited vulnerabilities
+```
+
+A run goes through these steps:
+
+1. **Refresh.** Collect this host's packages and upload them with a scan, so the plan reflects the host as it is now. `--no-refresh` skips this and uses heretix-management's last scan.
+2. **Fetch the plan** as data: package names, the fixed versions, severity and restart hints. heretix-management never sends commands.
+3. **Check on the host.** Each package must be installed and older than the fix, and its name must be a plain package name; anything else is skipped with a reason.
+4. **Simulate** each update (`apt-get install --only-upgrade --simulate`, `dnf check-update`) and print the plan, known exploited vulnerabilities first.
+5. **Apply** (only with `--apply`), then compare the installed versions with the fix: `fixed`, `not fixed` or `not installed`.
+6. **Upload again** and print the open findings before and after, and what to restart.
+
+It needs an access token with the `remediate` scope (to read the plan). Refreshing also needs `import` and `scan`, so one token with all three is the usual choice. Create it under **Settings → Access Tokens** in heretix-management.
+
+| Flag | Default | Description |
+|---|---|---|
+| `--apply` | `false` | Apply the updates. Without it nothing changes |
+| `--yes` | `false` | Do not ask before applying. Required when there is no terminal (cron, CI, Ansible) |
+| `--only kev` | (none) | Only updates that fix a vulnerability known to be exploited |
+| `--min-severity` | (none) | Only updates whose worst finding is at least `critical`, `high`, `medium` or `low` |
+| `--package` | (none) | Only the updates of these source or binary packages (repeatable) |
+| `--exclude` | (none) | Leave these out, e.g. `--exclude linux` (repeatable) |
+| `--no-refresh` | `false` | Skip the first upload and scan |
+| `--hostname` | this host's name | The asset's hostname in heretix-management. A guard: the plan is fetched for this asset only |
+| `--url`, `--token` | `$HERETIX_MANAGEMENT_URL`, `$HERETIX_MANAGEMENT_TOKEN` | As for `upload` |
+| `--json` | `false` | Print the result as JSON on standard output; the human-readable report goes to standard error |
+| `--timeout` | `30m` | Time allowed for the whole run |
+| `--log-dir` | `/var/log/heretix-cli` | Where the log of the run is kept |
+| `--keep-logs` | `30` | How many runs' logs to keep |
+| `--no-log` | `false` | Keep no log. Only allowed without `--apply` |
+
+**Scope and limits.**
+
+- Linux hosts with `apt` (Debian, Ubuntu) or `dnf` (RHEL family) only. Container images, network appliances and Windows are not covered.
+- It only upgrades packages that are already installed, from the repositories the host already has configured. It never installs new packages or changes repositories.
+- It never restarts a service or reboots. On Debian and Ubuntu it runs `apt` with `NEEDRESTART_MODE=l` so that `needrestart` does not restart anything either. The report lists the services and the reboot you still have to arrange.
+- It must run as root, and only one run can be active at a time (lock file `/run/heretix-cli-remediate.lock`).
+- Commands are run without a shell, with arguments built by the cli. A confirmation is asked once, unless `--yes`.
+
+**Log.** Every run writes a text log, `/var/log/heretix-cli/remediate-<UTC time>.log` (directory mode `0700`, file `0600`), with each command, its exit code and output, the versions before and after, and the package manager's own record: the `dnf` transaction id (undo with `dnf history undo <id>`) or the `apt` history entry. The token is never written and credentials in repository URLs are masked. Each command's output is capped at 1 MB (the start and end are kept).
+
+**Exit codes.** `0` when there is nothing to do or every update is fixed (a check-only run always exits `0`); `1` when updates were applied but one is not fixed or failed; `2` on an error, such as a missing token, not running as root, or a plan that could not be fetched.
+
 ## GitHub Dependency Submission (`submit`)
 
 Reads a CycloneDX SBOM produced by `collect` and submits it to the [GitHub Dependency Submission API](https://docs.github.com/en/rest/dependency-graph/dependency-submission) so that Dependabot can generate vulnerability alerts for the detected packages.
@@ -297,7 +350,7 @@ Each vulnerability carries heretix-api's fix and distro fields as returned (empt
 |---|---|
 | `0` | No vulnerabilities, malware, or local findings (or a successful `collect`, `submit` or `upload`) |
 | `1` | Vulnerabilities, malware, or local security findings found (for CI/CD integration) |
-| `2` | Execution failure, including a check that could not search every package (see [When heretix-api refuses a search](#when-heretix-api-refuses-a-search)): the findings shown are then incomplete |
+| `2` | Execution failure (for `remediate`, see [its exit codes](#apply-os-updates-remediate)), including a check that could not search every package (see [When heretix-api refuses a search](#when-heretix-api-refuses-a-search)): the findings shown are then incomplete |
 
 ## CI/CD Examples
 

@@ -81,6 +81,7 @@ heretix-cli upload sbom.json
 | `scan` | `collect` + `check` + local checks in one command | Yes |
 | `detect` | Local supply-chain checks only | No |
 | `upload` | Send an SBOM to heretix-management | No |
+| `remediate` | Apply the OS updates heretix-management planned for this host (check only unless `--apply`) | No |
 | `submit` | Send an SBOM to GitHub for Dependabot | No |
 
 In CI, `check`, `scan` and `detect` exit with `1` when they find something and `2` when the check failed or is incomplete, so a pipeline step fails on its own:

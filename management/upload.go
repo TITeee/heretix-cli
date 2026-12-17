@@ -20,6 +20,16 @@ type Asset struct {
 	// Updated is true when the import updated an existing asset (HTTP 200)
 	// rather than creating one (HTTP 201).
 	Updated bool `json:"updated"`
+	// Scan is what the scan the import asked for (ImportOptions.Scan) found; nil when none was asked for.
+	Scan *ScanResult `json:"scan"`
+}
+
+// ScanResult is heretix-management's answer to the scan an import asked for.
+type ScanResult struct {
+	NewAlerts      int    `json:"newAlerts"`
+	ResolvedAlerts int    `json:"resolvedAlerts"`
+	Paused         bool   `json:"paused"`
+	Message        string `json:"message"`
 }
 
 // Preview is heretix-management's answer to a dry-run import: the asset an
@@ -47,6 +57,10 @@ type ImportOptions struct {
 	// Name is the asset's display name. heretix-management sets the display
 	// name to the hostname on an import that doesn't give one.
 	Name string
+	// Scan asks heretix-management to scan the asset right after the import
+	// (?scan=true), so the alerts follow the SBOM at once. It needs the "scan"
+	// scope as well.
+	Scan bool
 }
 
 // APIError is a non-success response from heretix-management.
@@ -135,6 +149,9 @@ func (c *Client) post(ctx context.Context, sbom []byte, opts ImportOptions, dryR
 	endpoint, err := ImportURL(c.BaseURL)
 	if err != nil {
 		return nil, 0, err
+	}
+	if opts.Scan {
+		endpoint += "?scan=true"
 	}
 	payload := struct {
 		Inventory json.RawMessage `json:"inventory"`

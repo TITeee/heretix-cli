@@ -2,6 +2,7 @@ package collector
 
 import (
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -93,6 +94,10 @@ var imageEnvKeys = map[string]bool{
 
 // applyImageEnv temporarily sets this process's environment to the scanned
 // image's own declared values for imageEnvKeys, for the extent of one
+// Progress is where CollectAll says which collector is running and what it found; standard error
+// by default, io.Discard for a command that reports in its own words (remediate).
+var Progress io.Writer = os.Stderr
+
 // CollectAll run, and returns a function that restores whatever was there
 // before (including "was unset"). A live scan (isContainer false) or an
 // image with no declared ENV is a no-op with a no-op restore, since the
@@ -183,7 +188,7 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 	// running and what it found: without this a long scan looks hung.
 	for i, c := range toRun {
 		activeCollectors++
-		fmt.Fprintf(os.Stderr, "  [%d/%d] %s...\n", i+1, len(toRun), c.Name())
+		fmt.Fprintf(Progress, "  [%d/%d] %s...\n", i+1, len(toRun), c.Name())
 		start := time.Now()
 
 		pkgs, err := c.Collect(scanPath, verbose, isContainer)
@@ -193,7 +198,7 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 			collectorErrors++
 			continue
 		}
-		fmt.Fprintf(os.Stderr, "  [%d/%d] %s: %d packages in %s\n", i+1, len(toRun), c.Name(), len(pkgs), elapsed)
+		fmt.Fprintf(Progress, "  [%d/%d] %s: %d packages in %s\n", i+1, len(toRun), c.Name(), len(pkgs), elapsed)
 		allPkgs = append(allPkgs, pkgs...)
 	}
 

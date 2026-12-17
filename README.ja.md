@@ -81,6 +81,7 @@ heretix-cli upload sbom.json
 | `scan` | `collect`、`check`、ローカル検査を 1 回で実行する | 必要 |
 | `detect` | ローカルのサプライチェーン検査だけを行う | 不要 |
 | `upload` | SBOM を heretix-management に送る | 不要 |
+| `remediate` | heretix-management が計画した、このホストの OS アップデートを適用する (`--apply` なしでは確認のみ) | 不要 |
 | `submit` | SBOM を GitHub に送り、Dependabot に通知させる | 不要 |
 
 CI では、`check`、`scan`、`detect` が、検出があれば `1`、照合に失敗したか不完全なら `2` で終了するので、パイプラインのステップはそれだけで失敗扱いになります。
