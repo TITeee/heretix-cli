@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,6 +19,19 @@ import (
 	"github.com/TITeee/heretix-cli/remediate"
 )
 
+// The run reports each test's heretix-management received, and the tests whose reports it refuses.
+var (
+	runReportsMu sync.Mutex
+	runReports   = map[string][]map[string]any{}
+	refuseRuns   = map[string]bool{}
+)
+
+func reportsOf(t *testing.T) []map[string]any {
+	runReportsMu.Lock()
+	defer runReportsMu.Unlock()
+	return runReports[t.Name()]
+}
+
 // A heretix-management that serves a plan, and a different one after the update (the count falls).
 func planServer(t *testing.T, before, after int, uploads *int32) *management.Client {
 	t.Helper()
@@ -24,6 +39,22 @@ func planServer(t *testing.T, before, after int, uploads *int32) *management.Cli
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "Bearer hx_secret" {
 			http.Error(w, `{"error":"no"}`, 401)
+			return
+		}
+		if r.URL.Path == "/api/remediation/runs" && r.Method == http.MethodPost {
+			var rep map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&rep)
+			runReportsMu.Lock()
+			refuse := refuseRuns[t.Name()]
+			if !refuse {
+				runReports[t.Name()] = append(runReports[t.Name()], rep)
+			}
+			runReportsMu.Unlock()
+			if refuse {
+				http.Error(w, `{"error":"Forbidden"}`, 403)
+				return
+			}
+			w.WriteHeader(201)
 			return
 		}
 		if r.URL.Path != "/api/remediation/plan" {
@@ -122,6 +153,52 @@ func TestRemediationAppliesAndReportsTheCounts(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("log mode = %v", info.Mode().Perm())
 	}
+	if !strings.Contains(string(raw), "recorded in heretix-management's audit log") {
+		t.Errorf("the log does not say the run was recorded:\n%s", raw)
+	}
+
+	// heretix-management got a summary of the run: no command, no output, no log path.
+	reps := reportsOf(t)
+	if len(reps) != 1 {
+		t.Fatalf("reports = %v", reps)
+	}
+	rep := reps[0]
+	if rep["schema"] != float64(1) || rep["hostname"] != "web-01" || rep["result"] != "all-fixed" || rep["cliVersion"] != "0.13.0" {
+		t.Errorf("report = %v", rep)
+	}
+	steps := rep["steps"].([]any)
+	if len(steps) != 1 || steps[0].(map[string]any)["key"] != "openssl" || steps[0].(map[string]any)["result"] != "fixed" {
+		t.Errorf("steps = %v", steps)
+	}
+	if after := rep["alerts"].(map[string]any)["after"].(map[string]any); after["open"] != float64(137) {
+		t.Errorf("alerts = %v", rep["alerts"])
+	}
+	for _, k := range []string{"commands", "log", "packages", "options"} {
+		if _, ok := rep[k]; ok {
+			t.Errorf("the report carries %q", k)
+		}
+	}
+	if b, _ := json.Marshal(rep); strings.Contains(string(b), "apt-get") || strings.Contains(string(b), "Setting up") {
+		t.Errorf("the report carries a command or its output: %s", b)
+	}
+}
+
+func TestRemediationKeepsItsExitCodeWhenTheReportIsRefused(t *testing.T) {
+	runReportsMu.Lock()
+	refuseRuns[t.Name()] = true
+	runReportsMu.Unlock()
+	var uploads int32
+	client := planServer(t, 148, 137, &uploads)
+	deps, out := newDeps(t, client, &ubuntuRunner{version: "3.0.13-0ubuntu3.4"}, &uploads)
+	cfg := baseConfig(t)
+	cfg.Apply, cfg.Yes, cfg.JSON = true, true, false
+	code, err := runRemediation(t.Context(), cfg, deps)
+	if err != nil || code != 0 {
+		t.Fatalf("code = %d, err = %v: a report heretix-management refused must not fail a run that fixed everything", code, err)
+	}
+	if !strings.Contains(out.String(), "Warning: could not record the run in heretix-management: HTTP 403") || !strings.Contains(out.String(), "remediate scope") {
+		t.Errorf("report:\n%s", out.String())
+	}
 }
 
 func TestRemediationChecksByDefaultAndChangesNothing(t *testing.T) {
@@ -141,6 +218,9 @@ func TestRemediationChecksByDefaultAndChangesNothing(t *testing.T) {
 	if uploads != 1 || !strings.Contains(out.String(), "Check only: 1 update(s) would be applied. Run again with --apply") {
 		t.Errorf("uploads = %d\n%s", uploads, out.String())
 	}
+	if reps := reportsOf(t); len(reps) != 0 {
+		t.Errorf("a check run was reported: %v", reps)
+	}
 }
 
 func TestRemediationAsksOnceAndStopsWhenTheAnswerIsNo(t *testing.T) {
@@ -156,8 +236,8 @@ func TestRemediationAsksOnceAndStopsWhenTheAnswerIsNo(t *testing.T) {
 	if err != nil || code != 0 || asked != 1 || host.version != "3.0.13-0ubuntu3.4" || !strings.Contains(out.String(), "Nothing was changed: not confirmed.") {
 		t.Errorf("code %d err %v asked %d version %s\n%s", code, err, asked, host.version, out.String())
 	}
-	if uploads != 1 {
-		t.Errorf("uploads = %d: nothing changed, so nothing to tell", uploads)
+	if uploads != 1 || len(reportsOf(t)) != 0 {
+		t.Errorf("uploads = %d, reports = %v: nothing changed, so nothing to tell", uploads, reportsOf(t))
 	}
 	// With no way to ask (no terminal) and no --yes, nothing is applied either.
 	deps2, _ := newDeps(t, planServer(t, 1, 1, &uploads), &ubuntuRunner{version: "3.0.13-0ubuntu3.4"}, &uploads)
@@ -230,7 +310,125 @@ func TestRemediationJSONHasTheAgreedShape(t *testing.T) {
 	if res["options"].(map[string]any)["onlyKev"] != true {
 		t.Errorf("options = %v", res["options"])
 	}
+	if res["reported"] != true {
+		t.Errorf("reported = %v", res["reported"])
+	}
+	if _, ok := res["reportError"]; ok {
+		t.Errorf("reportError = %v on a run that was recorded", res["reportError"])
+	}
 }
+
+// runJSON runs remediation with --json and returns the JSON it printed.
+func runJSON(t *testing.T, cfg remediateConfig, deps remediateDeps) (int, map[string]any) {
+	t.Helper()
+	cfg.JSON = true
+	r, w, _ := os.Pipe()
+	orig := os.Stdout
+	os.Stdout = w
+	code, err := runRemediation(t.Context(), cfg, deps)
+	w.Close()
+	os.Stdout = orig
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res map[string]any
+	if err := json.NewDecoder(r).Decode(&res); err != nil {
+		t.Fatal(err)
+	}
+	return code, res
+}
+
+func TestRemediationJSONSaysWhyTheRunWasNotRecorded(t *testing.T) {
+	runReportsMu.Lock()
+	refuseRuns[t.Name()] = true
+	runReportsMu.Unlock()
+	var uploads int32
+	deps, _ := newDeps(t, planServer(t, 148, 137, &uploads), &ubuntuRunner{version: "3.0.13-0ubuntu3.4"}, &uploads)
+	cfg := baseConfig(t)
+	cfg.Apply, cfg.Yes = true, true
+	code, res := runJSON(t, cfg, deps)
+	if code != 0 || res["reported"] != false {
+		t.Fatalf("code %d reported %v", code, res["reported"])
+	}
+	if msg, _ := res["reportError"].(string); !strings.Contains(msg, "HTTP 403") {
+		t.Errorf("reportError = %q", msg)
+	}
+}
+
+func TestRemediationReportsANotFixedRunAsSuch(t *testing.T) {
+	var uploads int32
+	deps, _ := newDeps(t, planServer(t, 148, 148, &uploads), &stuckRunner{ubuntuRunner{version: "3.0.13-0ubuntu3.4"}}, &uploads)
+	cfg := baseConfig(t)
+	cfg.Apply, cfg.Yes = true, true
+	if code, err := runRemediation(t.Context(), cfg, deps); err != nil || code != 1 {
+		t.Fatalf("code %d err %v", code, err)
+	}
+	reps := reportsOf(t)
+	if len(reps) != 1 {
+		t.Fatalf("reports = %v", reps)
+	}
+	step := reps[0]["steps"].([]any)[0].(map[string]any)
+	if reps[0]["result"] != "not-all-fixed" || reps[0]["exitCode"] != float64(1) || step["status"] != "applied" || step["result"] != "not-fixed" {
+		t.Errorf("report = %v", reps[0])
+	}
+}
+
+func TestRemediationReportsEvenWhenTheUploadAfterTheUpdateFails(t *testing.T) {
+	var uploads int32
+	deps, out := newDeps(t, planServer(t, 148, 137, &uploads), &ubuntuRunner{version: "3.0.13-0ubuntu3.4"}, &uploads)
+	deps.Refresh = func(context.Context) (*management.ScanResult, error) {
+		if atomic.AddInt32(&uploads, 1) > 1 {
+			return nil, errors.New("connection reset")
+		}
+		return &management.ScanResult{}, nil
+	}
+	cfg := baseConfig(t)
+	cfg.Apply, cfg.Yes = true, true
+	if code, err := runRemediation(t.Context(), cfg, deps); err != nil || code != 0 {
+		t.Fatalf("code %d err %v\n%s", code, err, out.String())
+	}
+	reps := reportsOf(t)
+	if len(reps) != 1 {
+		t.Fatalf("reports = %v", reps)
+	}
+	// The findings after the update are not known: they are left out, not sent as zero.
+	alerts := reps[0]["alerts"].(map[string]any)
+	if _, ok := alerts["after"]; ok || alerts["before"].(map[string]any)["open"] != float64(148) {
+		t.Errorf("alerts = %v", alerts)
+	}
+}
+
+func TestRemediationKeepsItsExitCodeWhenHeretixManagementCannotBeReached(t *testing.T) {
+	var uploads int32
+	client := planServer(t, 148, 137, &uploads)
+	// The plan is read, then heretix-management goes away before the report.
+	reachable := client.HTTP.Transport
+	deps, out := newDeps(t, client, &ubuntuRunner{version: "3.0.13-0ubuntu3.4"}, &uploads)
+	client.HTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/api/remediation/runs" {
+			return nil, errors.New("connection refused")
+		}
+		return reachable.RoundTrip(r)
+	})}
+	cfg := baseConfig(t)
+	cfg.Apply, cfg.Yes = true, true
+	code, err := runRemediation(t.Context(), cfg, deps)
+	if err != nil || code != 0 {
+		t.Fatalf("code %d err %v", code, err)
+	}
+	if !strings.Contains(out.String(), "Warning: could not record the run in heretix-management:") || !strings.Contains(out.String(), "connection refused") {
+		t.Errorf("report:\n%s", out.String())
+	}
+	logs, _ := filepath.Glob(filepath.Join(cfg.LogDir, "remediate-*.log"))
+	raw, _ := os.ReadFile(logs[0])
+	if !strings.Contains(string(raw), "not recorded in heretix-management:") {
+		t.Errorf("log:\n%s", raw)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestRemediationExplainsARefusedPlan(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -85,6 +85,10 @@ type remediateResult struct {
 	Result   string `json:"result"`
 	ExitCode int    `json:"exitCode"`
 	Log      string `json:"log,omitempty"`
+	// Reported says whether heretix-management recorded the run (only after an apply);
+	// ReportError says why not. A failed report does not change the exit code.
+	Reported    *bool  `json:"reported,omitempty"`
+	ReportError string `json:"reportError,omitempty"`
 }
 
 func newRunID() string {
@@ -207,6 +211,16 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 	res.Options.OnlyKEV, res.Options.MinSeverity, res.Options.Packages, res.Options.Exclude, res.Options.Refresh =
 		cfg.Filter.OnlyKEV, cfg.Filter.MinSeverity, cfg.Filter.Packages, cfg.Filter.Exclude, !cfg.NoRefresh
 
+	if applied > 0 {
+		// A summary only: the log and the commands' output stay on this host.
+		err := d.Client.ReportRun(ctx, runReport(res))
+		ok := err == nil
+		res.Reported = &ok
+		if err != nil {
+			res.ReportError = err.Error() + planHint(err)
+		}
+	}
+
 	say("")
 	printReport(d.Stdout, res, out)
 	if log != nil {
@@ -221,6 +235,13 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 			log.Raw("also     %s   (processes outside a service: log out and in, end and start them again, or reboot)", strings.Join(processes, " "))
 		}
 		log.Raw("reboot   %s", map[bool]string{true: "needed", false: "not needed"}[reboot])
+		if res.Reported != nil {
+			if *res.Reported {
+				log.Raw("recorded in heretix-management's audit log")
+			} else {
+				log.Raw("not recorded in heretix-management: %s", res.ReportError)
+			}
+		}
 		log.Raw("")
 		log.Raw("finished %s  result: %s  exit %d", res.FinishedAt, res.Result, res.ExitCode)
 		_ = log.Close()
@@ -236,6 +257,23 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 		}
 	}
 	return res.ExitCode, nil
+}
+
+// runReport is the summary heretix-management keeps of a run that applied updates.
+func runReport(res *remediateResult) management.RunReport {
+	r := management.RunReport{Hostname: res.Host, Run: res.Run, CLIVersion: res.CLIVersion, Result: res.Result, ExitCode: res.ExitCode, Reboot: res.Reboot}
+	r.Steps = make([]management.RunReportStep, 0, len(res.Steps))
+	for _, s := range res.Steps {
+		step := management.RunReportStep{Key: s.Key, Status: s.Status, Result: s.Result}
+		step.Findings.Total, step.Findings.KEV = s.Findings.Total, s.Findings.KEV
+		r.Steps = append(r.Steps, step)
+	}
+	r.Alerts.Before = management.RunReportCounts{Open: res.Alerts.Before.Open, KEV: res.Alerts.Before.KEV}
+	if a := res.Alerts.After; a != nil {
+		r.Alerts.After = &management.RunReportCounts{Open: a.Open, KEV: a.KEV}
+	}
+	r.Restart.Services, r.Restart.Processes = res.Restart.Services, res.Restart.Processes
+	return r
 }
 
 func nonNil(s []string) []string {
@@ -385,6 +423,9 @@ func printReport(w io.Writer, r *remediateResult, out *remediate.Outcome) {
 	}
 	if r.Reboot {
 		fmt.Fprintln(w, "A reboot is needed for the kernel update to take effect (heretix-cli does not reboot).")
+	}
+	if r.Reported != nil && !*r.Reported {
+		fmt.Fprintf(w, "Warning: could not record the run in heretix-management: %s\n", r.ReportError)
 	}
 	if r.Log != "" {
 		fmt.Fprintf(w, "Log: %s\n", r.Log)

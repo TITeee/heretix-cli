@@ -182,8 +182,9 @@ A run goes through these steps:
 4. **Simulate** each update (`apt-get install --only-upgrade --simulate`, `dnf check-update`) and print the plan, known exploited vulnerabilities first.
 5. **Apply** (only with `--apply`), then compare the installed versions with the fix: `fixed`, `not fixed` or `not installed`.
 6. **Upload again** and print the open findings before and after, and what to restart.
+7. **Record the run** in heretix-management's audit log (only when something was applied): a one-line summary, `Remediation Applied`, with what was fixed, not fixed, failed or skipped, the findings before and after, and what to restart. The log and the commands' output stay on the host. If heretix-management cannot record it, `remediate` warns and keeps its exit code: the updates are on the host either way, and the upload in step 6 has already told heretix-management the new versions.
 
-It needs an access token with the `remediate` scope (to read the plan). Refreshing also needs `import` and `scan`, so one token with all three is the usual choice. Create it under **Settings → Access Tokens** in heretix-management.
+It needs an access token with the `remediate` scope (to read the plan and record the run). Refreshing also needs `import` and `scan`, so one token with all three is the usual choice. Create it under **Settings → Access Tokens** in heretix-management.
 
 | Flag | Default | Description |
 |---|---|---|
@@ -196,7 +197,7 @@ It needs an access token with the `remediate` scope (to read the plan). Refreshi
 | `--no-refresh` | `false` | Skip the first upload and scan |
 | `--hostname` | this host's name | The asset's hostname in heretix-management. A guard: the plan is fetched for this asset only |
 | `--url`, `--token` | `$HERETIX_MANAGEMENT_URL`, `$HERETIX_MANAGEMENT_TOKEN` | As for `upload` |
-| `--json` | `false` | Print the result as JSON on standard output; the human-readable report goes to standard error |
+| `--json` | `false` | Print the result as JSON on standard output; the human-readable report goes to standard error. After an apply, `reported` says whether heretix-management recorded the run, and `reportError` why not |
 | `--timeout` | `30m` | Time allowed for the whole run |
 | `--log-dir` | `/var/log/heretix-cli` | Where the log of the run is kept |
 | `--keep-logs` | `30` | How many runs' logs to keep |
