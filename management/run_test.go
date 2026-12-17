@@ -34,7 +34,7 @@ func TestReportRunPostsTheSummary(t *testing.T) {
 	c := &Client{HTTP: srv.Client(), BaseURL: srv.URL, Token: "hx_t", UserAgent: "test"}
 
 	r := RunReport{Hostname: "web-01", Run: "r1", Result: "all-fixed"}
-	r.Steps = []RunReportStep{{Key: "openssl", Status: "applied", Result: "fixed"}}
+	r.Steps = []RunReportStep{{SourcePackage: "openssl", Status: "applied", Result: "fixed"}}
 	if err := c.ReportRun(context.Background(), r); err != nil {
 		t.Fatal(err)
 	}

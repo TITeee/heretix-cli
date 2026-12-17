@@ -36,12 +36,13 @@ type RunReport struct {
 	Reboot bool `json:"reboot"`
 }
 
-// RunReportStep is one update and how it went.
+// RunReportStep is one update and how it went, named by its source package (the plan's step key
+// is heretix-management's own grouping key, not a name).
 type RunReportStep struct {
-	Key      string `json:"key"`
-	Status   string `json:"status"`
-	Result   string `json:"result,omitempty"`
-	Findings struct {
+	SourcePackage string `json:"sourcePackage"`
+	Status        string `json:"status"`
+	Result        string `json:"result,omitempty"`
+	Findings      struct {
 		Total int `json:"total"`
 		KEV   int `json:"kev"`
 	} `json:"findings"`

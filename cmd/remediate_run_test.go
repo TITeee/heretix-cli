@@ -70,7 +70,8 @@ func planServer(t *testing.T, before, after int, uploads *int32) *management.Cli
 			"schema": 1, "asset": map[string]any{"id": "a1", "hostname": "web-01", "osName": "Ubuntu 24.04"},
 			"generatedAt": "2026-12-17T02:15:10Z", "alertCount": n, "kevCount": n / 10,
 			"steps": []any{map[string]any{
-				"key": "openssl", "sourcePackage": "openssl", "manager": "apt", "packages": []string{"libssl3t64", "openssl"},
+				// The step key is heretix-management's grouping key, NUL and all.
+				"key": "os_update\u0000openssl", "sourcePackage": "openssl", "manager": "apt", "packages": []string{"libssl3t64", "openssl"},
 				"fix": map[string]any{"debSourceVersion": fix, "targets": []any{}}, "findings": map[string]any{"total": 8, "kev": 1, "maxSeverity": "high"},
 				"reboot": false, "restart": map[string]any{"known": true, "services": []string{"nginx.service"}, "processes": []string{"bash"}}, "checks": []any{},
 			}},
@@ -167,7 +168,7 @@ func TestRemediationAppliesAndReportsTheCounts(t *testing.T) {
 		t.Errorf("report = %v", rep)
 	}
 	steps := rep["steps"].([]any)
-	if len(steps) != 1 || steps[0].(map[string]any)["key"] != "openssl" || steps[0].(map[string]any)["result"] != "fixed" {
+	if len(steps) != 1 || steps[0].(map[string]any)["sourcePackage"] != "openssl" || steps[0].(map[string]any)["result"] != "fixed" {
 		t.Errorf("steps = %v", steps)
 	}
 	if after := rep["alerts"].(map[string]any)["after"].(map[string]any); after["open"] != float64(137) {

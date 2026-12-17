@@ -264,7 +264,7 @@ func runReport(res *remediateResult) management.RunReport {
 	r := management.RunReport{Hostname: res.Host, Run: res.Run, CLIVersion: res.CLIVersion, Result: res.Result, ExitCode: res.ExitCode, Reboot: res.Reboot}
 	r.Steps = make([]management.RunReportStep, 0, len(res.Steps))
 	for _, s := range res.Steps {
-		step := management.RunReportStep{Key: s.Key, Status: s.Status, Result: s.Result}
+		step := management.RunReportStep{SourcePackage: s.SourcePackage, Status: s.Status, Result: s.Result}
 		step.Findings.Total, step.Findings.KEV = s.Findings.Total, s.Findings.KEV
 		r.Steps = append(r.Steps, step)
 	}
