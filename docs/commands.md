@@ -179,7 +179,7 @@ A run goes through these steps:
 1. **Refresh.** Collect this host's packages and upload them with a scan, so the plan reflects the host as it is now. `--no-refresh` skips this and uses heretix-management's last scan.
 2. **Fetch the plan** as data: package names, the fixed versions, severity and restart hints. heretix-management never sends commands.
 3. **Check on the host.** Each package must be installed and older than the fix, and its name must be a plain package name; anything else is skipped with a reason.
-4. **Simulate** each update (`apt-get install --only-upgrade --simulate`, `dnf check-update`) and print the plan, known exploited vulnerabilities first.
+4. **Simulate** each update (`apt-get install --only-upgrade --simulate`, `dnf check-update`) and print the plan, known exploited vulnerabilities first. It also asks the repositories, read-only (`apt-cache madison`, `dnf repoquery --showduplicates`), whether the version installed now is still on offer, and says which updates the package manager could not roll back (see [Rolling back](#rolling-back)). An update whose fix the repositories do not offer yet is skipped with the newest version they have: a rebuild such as Rocky Linux or AlmaLinux gets Red Hat's fixes some days later, and a mirror can be behind.
 5. **Apply** (only with `--apply`), then compare the installed versions with the fix: `fixed`, `not fixed` or `not installed`.
 6. **Upload again** and print the open findings before and after, and what to restart.
 7. **Record the run** in heretix-management's audit log (only when something was applied): a one-line summary, `Remediation Applied`, with what was fixed, not fixed, failed or skipped, the findings before and after, and what to restart. The log and the commands' output stay on the host. If heretix-management cannot record it, `remediate` warns and keeps its exit code: the updates are on the host either way, and the upload in step 6 has already told heretix-management the new versions.
@@ -214,6 +214,14 @@ It needs an access token with the `remediate` scope (to read the plan and record
 **Log.** Every run writes a text log, `/var/log/heretix-cli/remediate-<UTC time>.log` (directory mode `0700`, file `0600`), with each command, its exit code and output, the versions before and after, and the package manager's own record: the `dnf` transaction id (undo with `dnf history undo <id>`) or the `apt` history entry. The token is never written and credentials in repository URLs are masked. Each command's output is capped at 1 MB (the start and end are kept).
 
 **Exit codes.** `0` when there is nothing to do or every update is fixed (a check-only run always exits `0`); `1` when updates were applied but one is not fixed or failed; `2` on an error, such as a missing token, not running as root, or a plan that could not be fetched.
+
+### Rolling back
+
+`remediate` never rolls back by itself; it tells you, before anything changes, whether the package manager could, and afterwards writes down how.
+
+- **Before** (check runs, and before the `--apply` confirmation): updates whose installed version is no longer in the repositories are listed as *cannot be rolled back by the package manager*. Ubuntu's archive, for one, keeps only a release's first version and its newest update, so a version in between disappears as soon as a newer one is out; most Ubuntu updates are in this case. RHEL-family repositories usually keep the earlier builds of a minor release. Take a snapshot or backup first when you may need to go back.
+- **After an apply**: the report and the log give the command for each update: `dnf history undo <id>` (one dnf transaction per update, so each can be undone on its own; an update whose packages an earlier one already upgraded has no transaction of its own, and is undone with that one), or `apt-get install --allow-downgrades ... <package>=<old version>`. Run it yourself after checking it; a downgrade can be refused when the old version is gone, and does not undo a change the package made to its own data.
+- `--json` carries it per step as `rollback`: `state` (`possible`, `not-possible` or `unknown` when the repositories could not be asked), `missing` (the packages whose installed version is gone) and `command`.
 
 ## GitHub Dependency Submission (`submit`)
 

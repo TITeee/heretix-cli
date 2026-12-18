@@ -87,12 +87,19 @@ func planServer(t *testing.T, before, after int, uploads *int32) *management.Cli
 type ubuntuRunner struct {
 	version string
 	calls   []string
+	// keepsOld makes the repositories still offer the version installed before the update.
+	keepsOld bool
 }
 
 func (u *ubuntuRunner) Run(_ context.Context, c remediate.Command) (remediate.Result, error) {
 	line := strings.Join(c.Argv, " ")
 	u.calls = append(u.calls, line)
 	switch {
+	case c.Argv[0] == "apt-cache" && u.keepsOld:
+		return remediate.Result{Output: "libssl3t64 | 3.0.13-0ubuntu3.4 | noble-updates\nlibssl3t64 | 3.0.13-0ubuntu3.5 | noble-updates\nopenssl | 3.0.13-0ubuntu3.4 | noble-updates\nopenssl | 3.0.13-0ubuntu3.5 | noble-updates\n"}, nil
+	case c.Argv[0] == "apt-cache":
+		// As Ubuntu's archive: the release's first version and the newest update, not the one installed.
+		return remediate.Result{Output: "libssl3t64 | 3.0.13-0ubuntu3 | noble\nlibssl3t64 | 3.0.13-0ubuntu3.5 | noble-updates\nopenssl | 3.0.13-0ubuntu3 | noble\nopenssl | 3.0.13-0ubuntu3.5 | noble-updates\n"}, nil
 	case c.Argv[0] == "dpkg-query":
 		return remediate.Result{Output: "libssl3t64\tii \t" + u.version + "\t" + u.version + "\nopenssl\tii \t" + u.version + "\t" + u.version + "\n"}, nil
 	case strings.Contains(line, "-y"):
@@ -133,7 +140,9 @@ func TestRemediationAppliesAndReportsTheCounts(t *testing.T) {
 		t.Errorf("uploads = %d: the host is told before the plan and again after the update", uploads)
 	}
 	report := out.String()
-	for _, want := range []string{"Plan for web-01 (Ubuntu 24.04)", "openssl", "(1 KEV)", "fixed", "Open findings: 148 -> 137", "Restart (not done by heretix-cli): nginx.service", "bash", "Log: "} {
+	for _, want := range []string{"Plan for web-01 (Ubuntu 24.04)", "openssl", "(1 KEV)", "fixed", "Open findings: 148 -> 137", "Restart (not done by heretix-cli): nginx.service", "bash", "Log: ",
+		"No package manager rollback (the old version is no longer in the repositories; restore from a snapshot or backup):",
+		"libssl3t64 3.0.13-0ubuntu3.4, openssl 3.0.13-0ubuntu3.4"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report lacks %q:\n%s", want, report)
 		}
@@ -219,6 +228,11 @@ func TestRemediationChecksByDefaultAndChangesNothing(t *testing.T) {
 	if uploads != 1 || !strings.Contains(out.String(), "Check only: 1 update(s) would be applied. Run again with --apply") {
 		t.Errorf("uploads = %d\n%s", uploads, out.String())
 	}
+	// Whether it can be undone is said before anything is applied.
+	if !strings.Contains(out.String(), "Cannot be rolled back by the package manager (the version installed now is no longer in the repositories): openssl") ||
+		!strings.Contains(out.String(), "Take a snapshot or backup first") {
+		t.Errorf("report:\n%s", out.String())
+	}
 	if reps := reportsOf(t); len(reps) != 0 {
 		t.Errorf("a check run was reported: %v", reps)
 	}
@@ -234,6 +248,9 @@ func TestRemediationAsksOnceAndStopsWhenTheAnswerIsNo(t *testing.T) {
 	cfg := baseConfig(t)
 	cfg.Apply = true
 	code, err := runRemediation(t.Context(), cfg, deps)
+	if !strings.Contains(out.String(), "Cannot be rolled back by the package manager") {
+		t.Errorf("the rollback state was not shown before asking:\n%s", out.String())
+	}
 	if err != nil || code != 0 || asked != 1 || host.version != "3.0.13-0ubuntu3.4" || !strings.Contains(out.String(), "Nothing was changed: not confirmed.") {
 		t.Errorf("code %d err %v asked %d version %s\n%s", code, err, asked, host.version, out.String())
 	}
@@ -312,6 +329,10 @@ func TestRemediationJSONHasTheAgreedShape(t *testing.T) {
 		step := s.(map[string]any)
 		if _, ok := step["key"]; ok || step["sourcePackage"] != "openssl" {
 			t.Errorf("a step is named by its source package, without the plan's key: %v", step)
+		}
+		rb, _ := step["rollback"].(map[string]any)
+		if rb["state"] != "not-possible" || len(rb["missing"].([]any)) != 2 {
+			t.Errorf("rollback = %v", step["rollback"])
 		}
 	}
 	if res["options"].(map[string]any)["onlyKev"] != true {
@@ -474,4 +495,52 @@ func TestRemediationNoLogKeepsNoFile(t *testing.T) {
 	if uploads != 0 {
 		t.Errorf("uploads = %d, --no-refresh uploads nothing before the plan", uploads)
 	}
+}
+
+func TestRemediationWritesDownHowToRollBack(t *testing.T) {
+	var uploads int32
+	deps, out := newDeps(t, planServer(t, 148, 137, &uploads), &ubuntuRunner{version: "3.0.13-0ubuntu3.4", keepsOld: true}, &uploads)
+	cfg := baseConfig(t)
+	cfg.Apply, cfg.Yes = true, true
+	if code, err := runRemediation(t.Context(), cfg, deps); err != nil || code != 0 {
+		t.Fatalf("code %d err %v", code, err)
+	}
+	want := "apt-get install --allow-downgrades -o Dpkg::Options::=--force-confold libssl3t64=3.0.13-0ubuntu3.4 openssl=3.0.13-0ubuntu3.4"
+	if !strings.Contains(out.String(), "To roll back (not done by heretix-cli):") || !strings.Contains(out.String(), want) {
+		t.Errorf("report:\n%s", out.String())
+	}
+	logs, _ := filepath.Glob(filepath.Join(cfg.LogDir, "remediate-*.log"))
+	raw, _ := os.ReadFile(logs[0])
+	if !strings.Contains(string(raw), "rollback "+want) || !strings.Contains(string(raw), "rollback possible") {
+		t.Errorf("log:\n%s", raw)
+	}
+}
+
+func TestRemediationSaysWhichFixesAreNotOfferedYet(t *testing.T) {
+	var uploads int32
+	deps, out := newDeps(t, planServer(t, 148, 137, &uploads), &behindRunner{ubuntuRunner{version: "3.0.13-0ubuntu3.4"}}, &uploads)
+	cfg := baseConfig(t)
+	cfg.Apply, cfg.Yes = true, true
+	code, err := runRemediation(t.Context(), cfg, deps)
+	if err != nil || code != 0 {
+		t.Fatalf("code %d err %v", code, err)
+	}
+	if !strings.Contains(out.String(), "Skipped, the repositories do not offer the fix yet (newest on offer: libssl3t64 3.0.13-0ubuntu3.4, openssl 3.0.13-0ubuntu3.4): openssl") ||
+		!strings.Contains(out.String(), "Nothing to do on this host.") {
+		t.Errorf("report:\n%s", out.String())
+	}
+	if uploads != 1 {
+		t.Errorf("uploads = %d: nothing changed, so nothing to tell", uploads)
+	}
+}
+
+// behindRunner is a host whose mirror has not got the fix yet: it offers only what is installed.
+type behindRunner struct{ ubuntuRunner }
+
+func (b *behindRunner) Run(ctx context.Context, c remediate.Command) (remediate.Result, error) {
+	if c.Argv[0] == "apt-cache" {
+		b.calls = append(b.calls, strings.Join(c.Argv, " "))
+		return remediate.Result{Output: "libssl3t64 | 3.0.13-0ubuntu3.4 | noble-updates\nopenssl | 3.0.13-0ubuntu3.4 | noble-updates\n"}, nil
+	}
+	return b.ubuntuRunner.Run(ctx, c)
 }

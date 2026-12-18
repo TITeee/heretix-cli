@@ -153,20 +153,86 @@ func (h *Host) SimulateOK(exit int) bool {
 var dnfTransaction = regexp.MustCompile(`(?m)^\s*Transaction ID\s*:\s*(\d+)`)
 
 // TransactionRecord says where the package manager recorded the last change, so it can be undone:
-// dnf's transaction id, or apt's history file with the time the run started. Best effort: it
-// returns "" when the host does not say.
-func (h *Host) TransactionRecord(ctx context.Context, since string) (string, Result) {
+// dnf's transaction id, or apt's history file with the time the run started. Best effort: the
+// record is "" when the host does not say. id is dnf's transaction id, "" on apt.
+func (h *Host) TransactionRecord(ctx context.Context, since string) (record, id string, res Result) {
 	if h.Manager == ManagerAPT {
-		return "/var/log/apt/history.log  Start-Date: " + since, Result{}
+		return "/var/log/apt/history.log  Start-Date: " + since, "", Result{}
 	}
 	res, err := h.Runner.Run(ctx, Command{Argv: []string{"dnf", "history", "info", "last"}})
 	if err != nil || res.ExitCode != 0 {
-		return "", res
+		return "", "", res
 	}
 	if m := dnfTransaction.FindStringSubmatch(res.Output); m != nil {
-		return fmt.Sprintf("dnf transaction %s   (undo: dnf history undo %s)", m[1], m[1]), res
+		return fmt.Sprintf("dnf transaction %s   (undo: dnf history undo %s)", m[1], m[1]), m[1], res
 	}
-	return "", res
+	return "", "", res
+}
+
+// AvailableCommand lists every version of the packages the configured repositories offer, without
+// changing anything: whether the version installed now is among them says whether an update can be
+// rolled back by the package manager. Ubuntu's archive, for one, keeps only a release's first
+// version and its newest update, so a version in between is gone once a newer one is out.
+func (h *Host) AvailableCommand(pkgs []string) Command {
+	if h.Manager == ManagerAPT {
+		return Command{Argv: append([]string{"apt-cache", "madison"}, pkgs...), Env: aptEnv}
+	}
+	return Command{Argv: append([]string{"dnf", "-q", "repoquery", "--showduplicates", "--qf", "%{name}\t%{epoch}:%{version}-%{release}"}, pkgs...)}
+}
+
+// ParseAvailable reads AvailableCommand's output: for each package, the versions on offer.
+func (h *Host) ParseAvailable(output string) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	add := func(name, version string) {
+		name, version = strings.TrimSpace(name), strings.TrimSpace(version)
+		if name == "" || version == "" {
+			return
+		}
+		if out[name] == nil {
+			out[name] = map[string]bool{}
+		}
+		out[name][version] = true
+	}
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if h.Manager == ManagerAPT {
+			// "   libc6 | 2.39-0ubuntu8.13 | http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages"
+			if f := strings.Split(line, "|"); len(f) == 3 {
+				add(f[0], f[1])
+			}
+			continue
+		}
+		if f := strings.Split(line, "\t"); len(f) == 2 {
+			add(f[0], f[1])
+		}
+	}
+	return out
+}
+
+// RollbackCommand is the command that puts the packages back at the versions they had: dnf's own
+// undo of the transaction, or apt installing each package at its old version. It is written down
+// for the person, never run by heretix-cli.
+func (h *Host) RollbackCommand(before map[string]string, txID string) string {
+	if h.Manager == ManagerDNF {
+		if txID == "" {
+			return ""
+		}
+		return "dnf history undo " + txID
+	}
+	parts := []string{"apt-get", "install", "--allow-downgrades", "-o", "Dpkg::Options::=--force-confold"}
+	for _, name := range sortedNames(before) {
+		parts = append(parts, name+"="+before[name])
+	}
+	return strings.Join(parts, " ")
+}
+
+func sortedNames(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func sortedKeys(m map[string]Installed) []string {

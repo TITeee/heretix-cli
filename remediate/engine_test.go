@@ -2,6 +2,7 @@ package remediate
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +19,35 @@ type fakeHost struct {
 	upgrades  map[string]Installed // what an upgrade turns the package into
 	failApply bool
 	failUpd   bool
-	calls     []Command
+	// offered is what the repositories have of each package; nil answers as if the present version
+	// were still there. failAvail makes the query fail.
+	offered   map[string][]string
+	failAvail bool
+	// tx is dnf's last transaction id: an upgrade that changes something makes a new one.
+	tx    int
+	calls []Command
+}
+
+// available answers apt-cache madison and dnf repoquery.
+func (f *fakeHost) available(c Command, names []string) Result {
+	if f.failAvail {
+		return Result{ExitCode: 1, Output: "Error: Failed to download metadata"}
+	}
+	var b strings.Builder
+	for _, n := range names {
+		versions := f.offered[n]
+		if f.offered == nil {
+			versions = []string{f.installed[n].Version, f.upgrades[n].Version}
+		}
+		for _, v := range versions {
+			if c.Argv[0] == "apt-cache" {
+				b.WriteString("  " + n + " | " + v + " | http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages\n")
+			} else {
+				b.WriteString(n + "\t" + v + "\n")
+			}
+		}
+	}
+	return Result{Output: b.String(), Duration: time.Second}
 }
 
 func (f *fakeHost) Run(_ context.Context, c Command) (Result, error) {
@@ -33,6 +62,8 @@ func (f *fakeHost) Run(_ context.Context, c Command) (Result, error) {
 		return false
 	}
 	switch c.Argv[0] {
+	case "apt-cache":
+		return f.available(c, c.Argv[2:]), nil
 	case "dpkg-query":
 		var b strings.Builder
 		for _, n := range c.Argv[4:] {
@@ -70,8 +101,14 @@ func (f *fakeHost) Run(_ context.Context, c Command) (Result, error) {
 			return ok, nil
 		}
 		if has("history") {
-			ok.Output = "Transaction ID : 47\nBegin time     : now\n"
+			if f.tx == 0 {
+				return Result{ExitCode: 1, Output: "No transaction which manipulates package exists."}, nil
+			}
+			ok.Output = fmt.Sprintf("Transaction ID : %d\nBegin time     : now\n", f.tx)
 			return ok, nil
+		}
+		if has("repoquery") {
+			return f.available(c, c.Argv[5:]), nil
 		}
 		return f.apply(c), nil
 	}
@@ -82,12 +119,17 @@ func (f *fakeHost) apply(c Command) Result {
 	if f.failApply {
 		return Result{ExitCode: 1, Output: "E: Unable to locate package"}
 	}
+	changed := false
 	for _, a := range c.Argv {
 		if up, ok := f.upgrades[a]; ok {
-			if _, there := f.installed[a]; there {
+			if old, there := f.installed[a]; there && old != up {
 				f.installed[a] = up
+				changed = true
 			}
 		}
+	}
+	if changed {
+		f.tx++
 	}
 	return Result{ExitCode: 0, Output: "Upgraded.\n", Duration: 2 * time.Second}
 }
@@ -270,8 +312,10 @@ func TestStepsAreSkippedWithAReason(t *testing.T) {
 
 func TestAnUpdateThatDoesNotReachTheFixIsReported(t *testing.T) {
 	h := ubuntu()
-	// The repository is behind: the upgrade installs a version still below the fix.
+	// The repositories list the fix, yet the upgrade installs a version still below it (a pin, a
+	// mirror that changed in between): the check after the update is what catches it.
 	h.upgrades["openssl"] = Installed{Version: "3.0.13-0ubuntu3.4+esm1", SourceVersion: "3.0.13-0ubuntu3.4+esm1"}
+	h.offered = map[string][]string{"openssl": {"3.0.13-0ubuntu3.4", "3.0.13-0ubuntu3.5"}}
 	e := newEngine(t, h)
 	out, err := e.Run(t.Context(), planOf(debStep("openssl", []string{"openssl"}, "3.0.13-0ubuntu3.5", 1, "high")))
 	if err != nil {
@@ -343,6 +387,7 @@ func TestAKernelMetapackageIsJudgedByItsChange(t *testing.T) {
 func rhel() *fakeHost {
 	return &fakeHost{
 		manager: ManagerDNF,
+		tx:      46,
 		installed: map[string]Installed{
 			"openssl":      {Version: "1:3.2.2-6.el9_5", SourceVersion: "1:3.2.2-6.el9_5"},
 			"openssl-libs": {Version: "1:3.2.2-6.el9_5", SourceVersion: "1:3.2.2-6.el9_5"},
@@ -427,4 +472,170 @@ func slicesContain(xs []string, x string) bool {
 		}
 	}
 	return false
+}
+
+func TestRollbackIsCheckedBeforeAnythingChanges(t *testing.T) {
+	h := ubuntu()
+	// Ubuntu keeps only the newest update: the openssl installed now is gone, sudo's is still there.
+	h.offered = map[string][]string{
+		"libssl3t64": {"3.0.13-0ubuntu3", "3.0.13-0ubuntu3.5"},
+		"openssl":    {"3.0.13-0ubuntu3", "3.0.13-0ubuntu3.5"},
+		"sudo":       {"1.9.15p5-3ubuntu5", "1.9.15p5-3ubuntu5.24.04.1"},
+	}
+	e := newEngine(t, h)
+	e.Apply = false
+	out, err := e.Run(t.Context(), planOf(
+		debStep("openssl", []string{"libssl3t64", "openssl"}, "3.0.13-0ubuntu3.5", 1, "high"),
+		debStep("sudo", []string{"sudo"}, "1.9.15p5-3ubuntu5.24.04.1", 0, "medium"),
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One read-only query for every package, after the lists are refreshed and before any trial.
+	if !h.ran("apt-cache madison libssl3t64 openssl sudo") {
+		t.Errorf("calls = %q", h.argvs())
+	}
+	ossl, sudo := out.Steps[0].Rollback, out.Steps[1].Rollback
+	if ossl == nil || ossl.State != RollbackNotPossible || strings.Join(ossl.Missing, ",") != "libssl3t64 3.0.13-0ubuntu3.4,openssl 3.0.13-0ubuntu3.4" {
+		t.Errorf("openssl rollback = %+v", ossl)
+	}
+	if sudo == nil || sudo.State != RollbackPossible || sudo.Missing != nil || sudo.Command != "" {
+		t.Errorf("sudo rollback = %+v", sudo)
+	}
+}
+
+func TestRollbackIsUnknownWhenTheRepositoriesCannotBeAsked(t *testing.T) {
+	h := rhel()
+	h.failAvail = true
+	e := newEngine(t, h)
+	out, err := e.Run(t.Context(), planOf(rpmStep("1:3.2.2-6.el9_5.1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// It does not stop the run: the update is still applied, and how to undo it still written down.
+	s := out.Steps[0]
+	if s.Status != "applied" || s.Rollback == nil || s.Rollback.State != RollbackUnknown || s.Rollback.Command != "dnf history undo 47" {
+		t.Errorf("step = %+v rollback %+v", s, s.Rollback)
+	}
+}
+
+func TestTheRollbackCommandIsWrittenDownNotRun(t *testing.T) {
+	h := rhel()
+	e := newEngine(t, h)
+	out, err := e.Run(t.Context(), planOf(rpmStep("1:3.2.2-6.el9_5.1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !h.ran("dnf -q repoquery --showduplicates") {
+		t.Errorf("calls = %q", h.argvs())
+	}
+	if rb := out.Steps[0].Rollback; rb == nil || rb.State != RollbackPossible || rb.Command != "dnf history undo 47" {
+		t.Errorf("rollback = %+v", rb)
+	}
+	if h.ran("dnf history undo") || h.ran("dnf downgrade") {
+		t.Errorf("heretix-cli rolled back by itself: %q", h.argvs())
+	}
+
+	u := ubuntu()
+	ue := newEngine(t, u)
+	uo, err := ue.Run(t.Context(), planOf(debStep("openssl", []string{"libssl3t64", "openssl"}, "3.0.13-0ubuntu3.5", 0, "high")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "apt-get install --allow-downgrades -o Dpkg::Options::=--force-confold libssl3t64=3.0.13-0ubuntu3.4 openssl=3.0.13-0ubuntu3.4"
+	if rb := uo.Steps[0].Rollback; rb == nil || rb.Command != want {
+		t.Errorf("rollback = %+v", rb)
+	}
+	if u.ran("apt-get install --allow-downgrades") {
+		t.Error("heretix-cli rolled back by itself")
+	}
+}
+
+func TestParseAvailableReadsBothManagers(t *testing.T) {
+	apt := (&Host{Manager: ManagerAPT}).ParseAvailable("     libc6 | 2.39-0ubuntu8.13 | http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages\n" +
+		"     libc6 | 2.39-0ubuntu8 | http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n" +
+		"util-linux | 1:2.39.3-9ubuntu6.7 | http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages\nN: odd line\n")
+	if !apt["libc6"]["2.39-0ubuntu8"] || !apt["libc6"]["2.39-0ubuntu8.13"] || apt["libc6"]["2.39-0ubuntu8.12"] || !apt["util-linux"]["1:2.39.3-9ubuntu6.7"] || len(apt) != 2 {
+		t.Errorf("apt = %v", apt)
+	}
+	dnf := (&Host{Manager: ManagerDNF}).ParseAvailable("glibc\t0:2.34-290.el9_9\nglibc\t0:2.34-290.el9_9.3\nopenssl-libs\t1:3.5.9-1.el9_9\n\n")
+	if !dnf["glibc"]["0:2.34-290.el9_9"] || !dnf["openssl-libs"]["1:3.5.9-1.el9_9"] || len(dnf) != 2 {
+		t.Errorf("dnf = %v", dnf)
+	}
+}
+
+func TestAStepWhoseFixIsNotOfferedYetIsSkipped(t *testing.T) {
+	h := rhel()
+	// A rebuild (Rocky, Alma) a few days behind Red Hat: only the version installed is on offer.
+	h.offered = map[string][]string{"openssl": {"1:3.2.2-6.el9_5"}, "openssl-libs": {"1:3.2.2-6.el9_5"}}
+	e := newEngine(t, h)
+	out, err := e.Run(t.Context(), planOf(rpmStep("1:3.2.2-6.el9_5.1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := out.Steps[0]
+	if s.Status != "skipped" || !strings.HasPrefix(s.Reason, NotOffered) || !strings.Contains(s.Reason, "openssl 1:3.2.2-6.el9_5") {
+		t.Errorf("step = %+v", s)
+	}
+	if h.ran("dnf check-update") || h.ran("dnf upgrade") || out.ExitCode() != 0 {
+		t.Errorf("calls %q, exit %d", h.argvs(), out.ExitCode())
+	}
+
+	// A newer version that is still below the fix is not enough either.
+	h2 := rhel()
+	h2.offered = map[string][]string{"openssl": {"1:3.2.2-6.el9_5", "1:3.2.2-6.el9_5.0.1"}, "openssl-libs": {"1:3.2.2-6.el9_5"}}
+	out2, _ := newEngine(t, h2).Run(t.Context(), planOf(rpmStep("1:3.2.2-6.el9_5.1")))
+	if out2.Steps[0].Status != "skipped" {
+		t.Errorf("step = %+v", out2.Steps[0])
+	}
+
+	// When the repositories cannot be asked, the step is tried as before.
+	h3 := rhel()
+	h3.failAvail = true
+	out3, _ := newEngine(t, h3).Run(t.Context(), planOf(rpmStep("1:3.2.2-6.el9_5.1")))
+	if out3.Steps[0].Status != "applied" {
+		t.Errorf("step = %+v", out3.Steps[0])
+	}
+}
+
+func TestAnAptPackageNumberedApartFromItsSourceIsJudgedByANewerVersion(t *testing.T) {
+	h := ubuntu()
+	// gcc's binary is "4:13.2.0-7ubuntu1" while its source (gcc-defaults) is "1.214ubuntu1".
+	h.installed = map[string]Installed{"gcc": {Version: "4:13.2.0-7ubuntu1", SourceVersion: "1.214ubuntu1"}}
+	h.upgrades = map[string]Installed{"gcc": {Version: "4:13.2.0-7ubuntu1.1", SourceVersion: "1.214ubuntu1.1"}}
+	h.offered = map[string][]string{"gcc": {"4:13.2.0-7ubuntu1", "4:13.2.0-7ubuntu1.1"}}
+	out, err := newEngine(t, h).Run(t.Context(), planOf(debStep("gcc-defaults", []string{"gcc"}, "1.214ubuntu1.1", 0, "low")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Steps[0].Status != "applied" || out.Steps[0].Result != ResultFixed {
+		t.Errorf("step = %+v", out.Steps[0])
+	}
+}
+
+func TestADnfStepThatMakesNoTransactionGetsNoUndo(t *testing.T) {
+	h := rhel()
+	h.installed["curl"] = Installed{Version: "0:7.76.1-31.el9", SourceVersion: "0:7.76.1-31.el9"}
+	// curl's upgrade changes nothing (listed, but the mirror has not got it): no new transaction.
+	h.offered = map[string][]string{
+		"openssl": {"1:3.2.2-6.el9_5", "1:3.2.2-6.el9_5.1"}, "openssl-libs": {"1:3.2.2-6.el9_5", "1:3.2.2-6.el9_5.1"},
+		"curl": {"0:7.76.1-31.el9", "0:7.76.1-31.el9_6.1"},
+	}
+	curl := management.Step{Key: "curl", SourcePackage: "curl", Manager: "dnf", Packages: []string{"curl"}}
+	curl.Fix.Targets = append(curl.Fix.Targets, struct {
+		From    string `json:"from"`
+		Version string `json:"version"`
+	}{Version: "0:7.76.1-31.el9_6.1"})
+	out, err := newEngine(t, h).Run(t.Context(), planOf(rpmStep("1:3.2.2-6.el9_5.1"), curl))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ossl, c := out.Steps[0], out.Steps[1]
+	if ossl.Rollback == nil || ossl.Rollback.Command != "dnf history undo 47" {
+		t.Errorf("openssl = %+v", ossl.Rollback)
+	}
+	// Not "dnf history undo 47": that would undo openssl's update.
+	if c.Record != NoOwnTransaction || c.Rollback == nil || c.Rollback.Command != "" {
+		t.Errorf("curl record %q rollback %+v", c.Record, c.Rollback)
+	}
 }

@@ -169,6 +169,9 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 			if d.Ask == nil {
 				return false
 			}
+			// Whether it can be undone is part of deciding to do it.
+			say("")
+			printRollbackBefore(d.Stdout, ready)
 			return d.Ask(len(ready))
 		}
 	}
@@ -341,6 +344,70 @@ func planHint(err error) string {
 	return ""
 }
 
+// printRollbackBefore says, before anything changes, which updates the package manager could not
+// undo: the version installed now is gone from the repositories.
+func printRollbackBefore(w io.Writer, steps []remediate.StepResult) {
+	var possible, notPossible, unknown []string
+	for _, s := range steps {
+		if s.Rollback == nil || (s.Status != "ready" && s.Status != "failed") {
+			continue
+		}
+		switch s.Rollback.State {
+		case remediate.RollbackPossible:
+			possible = append(possible, s.SourcePackage)
+		case remediate.RollbackNotPossible:
+			notPossible = append(notPossible, s.SourcePackage)
+		default:
+			unknown = append(unknown, s.SourcePackage)
+		}
+	}
+	if len(notPossible) > 0 {
+		fmt.Fprintf(w, "Cannot be rolled back by the package manager (the version installed now is no longer in the repositories): %s\n", strings.Join(notPossible, ", "))
+		fmt.Fprintln(w, "  Take a snapshot or backup first if you may need to go back.")
+	}
+	if len(unknown) > 0 {
+		fmt.Fprintf(w, "Could not check whether these can be rolled back: %s\n", strings.Join(unknown, ", "))
+	}
+	if len(possible) > 0 && len(notPossible)+len(unknown) == 0 {
+		fmt.Fprintf(w, "All %d update(s) can be rolled back by the package manager.\n", len(possible))
+	} else if len(possible) > 0 {
+		fmt.Fprintf(w, "Can be rolled back by the package manager: %s\n", strings.Join(possible, ", "))
+	}
+}
+
+// printRollbackAfter writes down how to undo what was applied. heretix-cli never runs it.
+func printRollbackAfter(w io.Writer, steps []remediate.StepResult) {
+	var lines []string
+	var gone []string
+	for _, s := range steps {
+		if s.Rollback == nil || (s.Status != "applied" && s.Status != "failed") {
+			continue
+		}
+		if s.Rollback.State == remediate.RollbackNotPossible {
+			gone = append(gone, fmt.Sprintf("  %-22s %s", truncate(s.SourcePackage, 22), strings.Join(s.Rollback.Missing, ", ")))
+			continue
+		}
+		switch {
+		case s.Rollback.Command != "":
+			lines = append(lines, fmt.Sprintf("  %-22s %s", truncate(s.SourcePackage, 22), s.Rollback.Command))
+		case s.Record == remediate.NoOwnTransaction:
+			lines = append(lines, fmt.Sprintf("  %-22s no transaction of its own: nothing upgraded here, or upgraded with an earlier update (undo that one)", truncate(s.SourcePackage, 22)))
+		}
+	}
+	if len(lines) > 0 {
+		fmt.Fprintln(w, "To roll back (not done by heretix-cli):")
+		for _, l := range lines {
+			fmt.Fprintln(w, l)
+		}
+	}
+	if len(gone) > 0 {
+		fmt.Fprintln(w, "No package manager rollback (the old version is no longer in the repositories; restore from a snapshot or backup):")
+		for _, l := range gone {
+			fmt.Fprintln(w, l)
+		}
+	}
+}
+
 // printPlan shows the plan as this host sees it, KEV first, one line per step.
 func printPlan(w io.Writer, plan *management.Plan, steps []remediate.StepResult) {
 	fmt.Fprintf(w, "Plan for %s (%s), made %s: %d open finding(s), %d known exploited\n", plan.Asset.Hostname, plan.Asset.OSName, plan.GeneratedAt, plan.AlertCount, plan.KEVCount)
@@ -389,10 +456,17 @@ func printReport(w io.Writer, r *remediateResult, out *remediate.Outcome) {
 	for _, s := range out.Steps {
 		counts[s.Status]++
 	}
+	// Found after the plan was shown, when the repositories were asked.
+	for _, s := range out.Steps {
+		if s.Status == "skipped" && strings.HasPrefix(s.Reason, remediate.NotOffered) {
+			fmt.Fprintf(w, "Skipped, %s: %s\n", s.Reason, s.SourcePackage)
+		}
+	}
 	switch {
 	case out.Declined:
 		fmt.Fprintln(w, "Nothing was changed: not confirmed.")
 	case r.Mode == "check" && counts["ready"] > 0:
+		printRollbackBefore(w, out.Steps)
 		fmt.Fprintf(w, "Check only: %d update(s) would be applied. Run again with --apply to apply them.\n", counts["ready"])
 	case counts["applied"]+counts["failed"] == 0:
 		fmt.Fprintln(w, "Nothing to do on this host.")
@@ -414,6 +488,7 @@ func printReport(w io.Writer, r *remediateResult, out *remediate.Outcome) {
 		if r.Alerts.After != nil {
 			fmt.Fprintf(w, "Open findings: %d -> %d (known exploited %d -> %d)\n", r.Alerts.Before.Open, r.Alerts.After.Open, r.Alerts.Before.KEV, r.Alerts.After.KEV)
 		}
+		printRollbackAfter(w, out.Steps)
 	}
 	if len(r.Restart.Services) > 0 {
 		fmt.Fprintf(w, "Restart (not done by heretix-cli): %s\n", strings.Join(r.Restart.Services, " "))

@@ -85,9 +85,39 @@ type StepResult struct {
 	Result string `json:"result,omitempty"`
 	// Record says where the package manager recorded the change (dnf transaction, apt history).
 	Record string `json:"record,omitempty"`
+	// Rollback says whether the package manager could put the step's packages back, checked before
+	// anything changes; nil when the step is not to be applied.
+	Rollback *StepRollback `json:"rollback,omitempty"`
 
 	fix  string
 	pkgs []string
+	txID string
+	inst map[string]Installed
+}
+
+// NoOwnTransaction is the record of a dnf step that made no transaction: it upgraded nothing, or an
+// earlier step's transaction already upgraded its packages (that one's undo covers them).
+const NoOwnTransaction = "no dnf transaction of its own"
+
+// Rollback states of a step.
+const (
+	// RollbackPossible: every package's present version is still in the repositories.
+	RollbackPossible = "possible"
+	// RollbackNotPossible: a package's present version is gone from the repositories, so the
+	// package manager cannot go back to it; a snapshot or backup is the way back.
+	RollbackNotPossible = "not-possible"
+	// RollbackUnknown: the repositories could not be asked.
+	RollbackUnknown = "unknown"
+)
+
+// StepRollback is how a step could be undone. heretix-cli never rolls back by itself: Command is
+// written down for the person to run.
+type StepRollback struct {
+	State string `json:"state"`
+	// Missing are the packages whose present version the repositories no longer offer, "name version".
+	Missing []string `json:"missing,omitempty"`
+	// Command puts the packages back; set once the step was applied (dnf needs the transaction id).
+	Command string `json:"command,omitempty"`
 }
 
 // StepFindings and StepRestart repeat the plan's, for the result.
@@ -179,6 +209,7 @@ func (e *Engine) Evaluate(ctx context.Context, plan *management.Plan) ([]StepRes
 			continue
 		}
 		r.fix = fixOf(e.Host.Manager, s)
+		r.inst = have
 		for _, n := range sortedKeys(have) {
 			p := have[n]
 			shown := p.Version
@@ -267,6 +298,7 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 			return nil, fmt.Errorf("%s did not finish (the package lists could not be refreshed): see the log", up.Argv[0])
 		}
 	}
+	e.checkRepositories(ctx, o, ready())
 	for _, s := range ready() {
 		res, err := e.run(ctx, o, e.Host.SimulateCommand(s.pkgs), "try "+s.SourcePackage+" (nothing changes)")
 		if err != nil {
@@ -293,6 +325,10 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 	}
 
 	started := e.now().UTC().Format("2006-01-02  15:04:05")
+	// dnf's "last transaction" is whatever ran last: when a step upgrades nothing (the repositories
+	// are behind, or an earlier step already brought its packages along), it is the step before's.
+	// Only a new id is a step's own.
+	_, lastTx, _ := e.Host.TransactionRecord(ctx, started)
 	for _, s := range ready() {
 		res, err := e.run(ctx, o, e.Host.ApplyCommand(s.pkgs), "update "+s.SourcePackage)
 		if err != nil {
@@ -305,7 +341,14 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 			s.Status = "applied"
 		}
 		var rec Result
-		s.Record, rec = e.Host.TransactionRecord(ctx, started)
+		s.Record, s.txID, rec = e.Host.TransactionRecord(ctx, started)
+		if e.Host.Manager == ManagerDNF {
+			if s.txID == "" || s.txID == lastTx {
+				s.Record, s.txID = NoOwnTransaction, ""
+			} else {
+				lastTx = s.txID
+			}
+		}
 		if rec.Output != "" {
 			e.Log.Section("package manager record")
 			e.Log.Output(rec)
@@ -313,9 +356,127 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 		if s.Record != "" {
 			e.Log.Raw("record   %s", s.Record)
 		}
+		if s.Rollback != nil {
+			s.Rollback.Command = e.Host.RollbackCommand(s.before(), s.txID)
+			if s.Rollback.Command != "" {
+				e.Log.Raw("rollback %s   (%s; not run by heretix-cli)", s.Rollback.Command, s.Rollback.State)
+			}
+		}
 	}
 	e.verify(ctx, o)
 	return o, nil
+}
+
+// NotOffered starts the reason of a step skipped because the repositories do not offer its fix yet.
+const NotOffered = "the repositories do not offer the fix yet"
+
+// checkRepositories asks the repositories, once for every step about to be tried, which versions
+// they offer. A step whose fix is not on offer yet is skipped (a rebuild such as Rocky's or Alma's
+// comes some days after Red Hat's fix; a mirror can be behind): upgrading would change nothing, or
+// not enough. For the others it says whether the version each package has now is still on offer:
+// if it is not, the package manager cannot put it back.
+func (e *Engine) checkRepositories(ctx context.Context, o *Outcome, steps []*StepResult) {
+	var names []string
+	for _, s := range steps {
+		names = append(names, s.pkgs...)
+	}
+	if len(names) == 0 {
+		return
+	}
+	res, err := e.run(ctx, o, e.Host.AvailableCommand(names), "what the repositories offer (for the fix and for a rollback; nothing changes)")
+	var offered map[string]map[string]bool
+	if err == nil && res.ExitCode == 0 {
+		offered = e.Host.ParseAvailable(res.Output)
+	}
+	for _, s := range steps {
+		if offered != nil {
+			if newest, ok := e.fixOnOffer(s, offered); !ok {
+				s.Status, s.Reason = "skipped", NotOffered+" (newest on offer: "+newest+")"
+				e.Log.Line("%-28s skipped: %s", s.SourcePackage, s.Reason)
+				continue
+			}
+		}
+		rb := &StepRollback{State: RollbackPossible}
+		if offered == nil {
+			rb.State = RollbackUnknown
+		} else {
+			before := s.before()
+			for _, name := range s.pkgs {
+				if !offered[name][before[name]] {
+					rb.State = RollbackNotPossible
+					rb.Missing = append(rb.Missing, name+" "+before[name])
+				}
+			}
+		}
+		s.Rollback = rb
+		if rb.State == RollbackNotPossible {
+			e.Log.Line("%-28s rollback not possible: %s no longer in the repositories", s.SourcePackage, strings.Join(rb.Missing, ", "))
+		} else {
+			e.Log.Line("%-28s rollback %s", s.SourcePackage, rb.State)
+		}
+	}
+}
+
+// fixOnOffer says whether the repositories offer, for at least one of the step's packages, a
+// version that reaches the fix; and the newest version on offer, for the reason when they do not.
+// On dnf a package's version is its source's, so it is compared with the fix. On apt the fix is a
+// source version: it is compared only for a package whose version is its source's (most); for one
+// that is not (a metapackage, a different numbering), any newer version is taken as reaching it.
+func (e *Engine) fixOnOffer(s *StepResult, offered map[string]map[string]bool) (string, bool) {
+	newestOf := func(name string) string {
+		best := ""
+		for v := range offered[name] {
+			if best == "" || e.compare(v, best) > 0 {
+				best = v
+			}
+		}
+		return best
+	}
+	var shown []string
+	for _, name := range s.pkgs {
+		newest := newestOf(name)
+		if newest == "" {
+			shown = append(shown, name+" none")
+			continue
+		}
+		shown = append(shown, name+" "+newest)
+		p := s.inst[name]
+		switch {
+		case s.fix == "":
+			if e.compare(newest, p.Version) > 0 {
+				return "", true
+			}
+		case e.Host.Manager == ManagerAPT && p.Version != p.SourceVersion:
+			if e.compare(newest, p.Version) > 0 {
+				return "", true
+			}
+		default:
+			if e.compare(newest, s.fix) >= 0 {
+				return "", true
+			}
+		}
+	}
+	return strings.Join(shown, ", "), false
+}
+
+func (e *Engine) compare(a, b string) int {
+	if e.Host.Manager == ManagerAPT {
+		return CompareDpkg(a, b)
+	}
+	return CompareRPM(a, b)
+}
+
+// before is the version each package to update has now.
+func (s *StepResult) before() map[string]string {
+	m := map[string]string{}
+	for _, p := range s.Packages {
+		for _, n := range s.pkgs {
+			if p.Name == n {
+				m[n] = p.Before
+			}
+		}
+	}
+	return m
 }
 
 func (e *Engine) now() time.Time {
