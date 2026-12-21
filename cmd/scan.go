@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/signal"
 	"time"
 
 	"github.com/TITeee/heretix-cli/checker"
@@ -84,8 +83,8 @@ func runScan(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("invalid timeout %q: %w", scanTimeout, err)
 	}
 
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer cancel()
+	ctx, intr, stop := interruptContext()
+	defer stop()
 
 	var inv *inventory.Inventory
 	var localFindings []detector.Finding
@@ -99,12 +98,14 @@ func runScan(cmd *cobra.Command, args []string) error {
 	}
 
 	if scanImage != "" {
-		inv, localFindings, err = collectFromImages(ctx, skip)
+		inv, localFindings, err = collectFromImages(ctx, intr, skip)
 	} else {
-		inv, err = collectFromFilesystem(skip)
-		if err == nil && !scanSkipLocal {
-			localFindings, _ = detector.RunAll(scanScanPath, scanVerbose, false, scanCheckRegistry)
-		}
+		intr.walk(func() {
+			inv, err = collectFromFilesystem(skip)
+			if err == nil && !scanSkipLocal {
+				localFindings, _ = detector.RunAll(scanScanPath, scanVerbose, false, scanCheckRegistry)
+			}
+		})
 	}
 	if err != nil {
 		return err
@@ -181,7 +182,7 @@ func collectFromFilesystem(skip []string) (*inventory.Inventory, error) {
 	return inv, nil
 }
 
-func collectFromImages(ctx context.Context, skip []string) (*inventory.Inventory, []detector.Finding, error) {
+func collectFromImages(ctx context.Context, intr *interruptHandler, skip []string) (*inventory.Inventory, []detector.Finding, error) {
 	images := []string{scanImage}
 
 	// Phase 3: also scan base image from Dockerfile
@@ -210,12 +211,17 @@ func collectFromImages(ctx context.Context, skip []string) (*inventory.Inventory
 		}
 
 		fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", imageRef, platformSuffix(info.Platform))
-		inv, err := collector.CollectAll(rootfs, skip, scanVerbose, true, info.Env)
-		if err == nil && !scanSkipLocal {
-			if findings, detErr := detector.RunAll(rootfs, scanVerbose, true, scanCheckRegistry); detErr == nil {
-				allFindings = append(allFindings, findings...)
+		release := intr.onInterrupt(cleanup)
+		var inv *inventory.Inventory
+		intr.walk(func() {
+			inv, err = collector.CollectAll(rootfs, skip, scanVerbose, true, info.Env)
+			if err == nil && !scanSkipLocal {
+				if findings, detErr := detector.RunAll(rootfs, scanVerbose, true, scanCheckRegistry); detErr == nil {
+					allFindings = append(allFindings, findings...)
+				}
 			}
-		}
+		})
+		release()
 		cleanup()
 		if err != nil {
 			return nil, nil, fmt.Errorf("collection failed for %s: %w", imageRef, err)

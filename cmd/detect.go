@@ -1,11 +1,9 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"os"
-	"os/signal"
 
 	"github.com/TITeee/heretix-cli/container"
 	"github.com/TITeee/heretix-cli/detector"
@@ -49,8 +47,8 @@ func runDetect(cmd *cobra.Command, args []string) error {
 	var findings []detector.Finding
 
 	if detectImage != "" {
-		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-		defer cancel()
+		ctx, intr, stop := interruptContext()
+		defer stop()
 
 		images := []string{detectImage}
 		if detectDockerfile != "" {
@@ -73,7 +71,10 @@ func runDetect(cmd *cobra.Command, args []string) error {
 				fmt.Fprintf(os.Stderr, "Note: %s\n", info.Notice)
 			}
 			fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", imageRef, platformSuffix(info.Platform))
-			f, _ := detector.RunAll(rootfs, detectVerbose, true, detectCheckRegistry)
+			release := intr.onInterrupt(cleanup)
+			var f []detector.Finding
+			intr.walk(func() { f, _ = detector.RunAll(rootfs, detectVerbose, true, detectCheckRegistry) })
+			release()
 			cleanup()
 			findings = append(findings, f...)
 		}

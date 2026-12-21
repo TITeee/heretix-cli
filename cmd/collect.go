@@ -1,11 +1,9 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -119,8 +117,8 @@ func runCollect(cmd *cobra.Command, args []string) error {
 }
 
 func runCollectWithImage(skip []string) error {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer cancel()
+	ctx, intr, stop := interruptContext()
+	defer stop()
 
 	images := []string{collectImage}
 
@@ -150,7 +148,10 @@ func runCollectWithImage(skip []string) error {
 		}
 
 		fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", imageRef, platformSuffix(info.Platform))
-		inv, err := collector.CollectAll(rootfs, skip, collectVerbose, true, info.Env)
+		release := intr.onInterrupt(cleanup)
+		var inv *inventory.Inventory
+		intr.walk(func() { inv, err = collector.CollectAll(rootfs, skip, collectVerbose, true, info.Env) })
+		release()
 		cleanup()
 		if err != nil {
 			return fmt.Errorf("collection failed for %s: %w", imageRef, err)

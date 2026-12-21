@@ -360,6 +360,7 @@ Each vulnerability carries heretix-api's fix and distro fields as returned (empt
 | `0` | No vulnerabilities, malware, or local findings (or a successful `collect`, `submit` or `upload`) |
 | `1` | Vulnerabilities, malware, or local security findings found (for CI/CD integration) |
 | `2` | Execution failure (for `remediate`, see [its exit codes](#apply-os-updates-remediate)), including a check that could not search every package (see [When heretix-api refuses a search](#when-heretix-api-refuses-a-search)): the findings shown are then incomplete |
+| `130` | Stopped with Ctrl+C while packages are collected or the local checks run (`scan`, and `collect` and `detect` with `--image`): the run ends at once, after removing an image it extracted. Ctrl+C while heretix-api is searched stops the search, which ends the run as a failure (`2`); a second Ctrl+C ends it with `130` |
 
 ## CI/CD Examples
 
