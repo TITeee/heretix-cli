@@ -67,7 +67,9 @@ func init() {
 	scanCmd.Flags().StringVar(&scanDockerfile, "dockerfile", "", "Dockerfile path: also scan the base image from its FROM instruction")
 	scanCmd.Flags().BoolVar(&scanCheckRegistry, "check-registry", false, "Query npmjs.org to classify unknown scopes (requires network)")
 	scanCmd.Flags().BoolVar(&scanRuntimeOnly, "runtime-only", false, "Report only runtime packages (hide kernel headers and build toolchain findings)")
+	scanCmd.Flags().StringVar(&scanRuntime, "process-info", "on", runtimeFlagHelp)
 	scanCmd.Flags().StringVar(&scanRuntime, "runtime", "on", runtimeFlagHelp)
+	_ = scanCmd.Flags().MarkDeprecated("runtime", runtimeDeprecation)
 	rootCmd.AddCommand(scanCmd)
 }
 

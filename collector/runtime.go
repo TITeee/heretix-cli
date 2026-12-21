@@ -47,7 +47,7 @@ func RuntimeApplies(scanPath string) bool {
 // wrong for the rest.
 func ApplyRuntime(inv *inventory.Inventory, scanPath string, verbose bool) error {
 	if os.Geteuid() != 0 {
-		return errors.New("the in-use and needs-restart facts come from /proc/<pid>/maps, which only root can read for every process: run as root, or pass --runtime=off to leave them out")
+		return errors.New("the in-use and needs-restart facts come from /proc/<pid>/maps, which only root can read for every process: run as root, or pass --process-info=off to leave them out")
 	}
 	procs, err := readProcesses("/proc", os.Getpid())
 	if err != nil {

@@ -61,7 +61,7 @@ heretix-cli scan --image nginx:latest      # a container image
 heretix-cli detect --scan-path /srv/myapp  # supply-chain checks only, offline
 ```
 
-Scanning the whole host runs as root, because it also reads which packages the running processes have loaded (`--runtime=off` skips that and needs no root). Images and directories need no root. `sudo -E` keeps `HERETIX_API_KEY`.
+Scanning the whole host runs as root, because it also reads which packages the running processes have loaded (`--process-info=off` skips that and needs no root). Images and directories need no root. `sudo -E` keeps `HERETIX_API_KEY`.
 
 To keep the findings over time, send the SBOM to heretix-management, with an access token it issues under **Settings → Access Tokens**:
 

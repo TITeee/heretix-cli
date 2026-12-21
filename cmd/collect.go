@@ -63,7 +63,9 @@ func init() {
 	collectCmd.Flags().StringVar(&collectName, "name", "", "Override hostname in output (useful to distinguish multiple projects on the same host)")
 	collectCmd.Flags().StringVar(&collectLifecycle, "lifecycle", "", "Lifecycle phase recorded in the SBOM: operations, pre-build, build, post-build, design or discovery (default: operations for a filesystem root, pre-build for a directory, post-build for an image)")
 	collectCmd.Flags().StringVar(&collectAuthor, "author", "", "Organization responsible for the SBOM, recorded as metadata.authors (default: none, since heretix-cli cannot know it)")
+	collectCmd.Flags().StringVar(&collectRuntime, "process-info", "on", runtimeFlagHelp)
 	collectCmd.Flags().StringVar(&collectRuntime, "runtime", "on", runtimeFlagHelp)
+	_ = collectCmd.Flags().MarkDeprecated("runtime", runtimeDeprecation)
 	rootCmd.AddCommand(collectCmd)
 }
 
