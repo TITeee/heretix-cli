@@ -123,7 +123,7 @@ This command takes `collect`'s `--scan-path`, `--skip`, `--only` and `--verbose`
 | `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image |
 | `--local-checks` | `false` | Also run the [local security checks](local-checks.md) (GlassWorm, Dependency Confusion, Malicious Install, CI/CD Poisoning, Lock File Integrity), as [`detect`](#local-only-detection-detect) does. Off by default: they walk the whole scan path and are in beta |
 | `--skip-local` | `false` | Deprecated and no longer needed: the checks run only with `--local-checks`. Still accepted, with a warning |
-| `--check-registry` | `false` | Query npmjs.org to classify unknown npm scopes (requires network) |
+| `--check-registry` | `false` | With `--local-checks`, query npmjs.org to classify unknown npm scopes (requires network); without it, the run stops with an error |
 | `--runtime-only` | `false` | Report only runtime packages (see [Non-runtime packages](package-detection.md#non-runtime-packages)) |
 | `--process-info` | `on` | As for `collect`: read `/proc` for the in-use, used-by, needs-restart and restart-needed-by facts of a host scan, which needs root; `off` leaves them out |
 

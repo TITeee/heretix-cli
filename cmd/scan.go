@@ -65,7 +65,7 @@ func init() {
 	scanCmd.Flags().StringVar(&scanImage, "image", "", "Docker image to scan (e.g. nginx:latest, registry.example.com/app:v1)")
 	scanCmd.Flags().StringVar(&scanPlatform, "platform", "", "Platform of the image to scan, e.g. linux/amd64 or linux/arm64 (default: the Docker daemon's image as it is, linux/amd64 from a registry)")
 	scanCmd.Flags().StringVar(&scanDockerfile, "dockerfile", "", "Dockerfile path: also scan the base image from its FROM instruction")
-	scanCmd.Flags().BoolVar(&scanCheckRegistry, "check-registry", false, "Query npmjs.org to classify unknown scopes (requires network)")
+	scanCmd.Flags().BoolVar(&scanCheckRegistry, "check-registry", false, "With --local-checks, query npmjs.org to classify unknown scopes (requires network)")
 	scanCmd.Flags().BoolVar(&scanRuntimeOnly, "runtime-only", false, "Report only runtime packages (hide kernel headers and build toolchain findings)")
 	scanCmd.Flags().StringVar(&scanRuntime, "process-info", "on", runtimeFlagHelp)
 	scanCmd.Flags().StringVar(&scanRuntime, "runtime", "on", runtimeFlagHelp)
@@ -101,6 +101,9 @@ func runScan(cmd *cobra.Command, args []string) error {
 	}
 	if err := validRuntimeMode(scanRuntime); err != nil {
 		return err
+	}
+	if scanCheckRegistry && !scanLocalChecks {
+		return fmt.Errorf("--check-registry is a setting of the local checks: add --local-checks")
 	}
 
 	if scanImage != "" {
