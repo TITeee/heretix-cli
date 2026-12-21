@@ -78,7 +78,7 @@ heretix-cli upload sbom.json
 |---|---|---|
 | `collect` | Write the packages of a host, image or directory as a CycloneDX SBOM | No |
 | `check` | Check an SBOM against heretix-api | Yes |
-| `scan` | `collect` + `check` + local checks in one command | Yes |
+| `scan` | `collect` + `check` in one command, and the local checks with `--local-checks` | Yes |
 | `detect` | Local supply-chain checks only | No |
 | `upload` | Send an SBOM to heretix-management | No |
 | `remediate` | Apply the OS updates heretix-management planned for this host (check only unless `--apply`) | No |

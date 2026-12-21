@@ -4,7 +4,7 @@
 |---|---|---|
 | [`collect`](#package-collection-collect) | Scan a host, directory or image and write its packages as a CycloneDX SBOM | No |
 | [`check`](#vulnerability-check-check) | Check an SBOM against heretix-api | Yes |
-| [`scan`](#one-shot-scan-scan) | `collect` + `check` + local checks in one command | Yes |
+| [`scan`](#one-shot-scan-scan) | `collect` + `check` in one command, and the local checks with `--local-checks` | Yes |
 | [`detect`](#local-only-detection-detect) | Local security checks only | No |
 | [`upload`](#upload-to-heretix-management-upload) | Send an SBOM to heretix-management, which tracks its findings | No |
 | [`submit`](#github-dependency-submission-submit) | Send an SBOM to GitHub's Dependency Submission API (Dependabot) | No |
@@ -121,7 +121,8 @@ This command takes `collect`'s `--scan-path`, `--skip`, `--only` and `--verbose`
 | `--image` | (none) | Docker image reference to scan |
 | `--platform` | (none) | Platform of the image to scan, `os/arch` or `os/arch/variant` (e.g. `linux/arm64`). See [which image is read](#which-image-is-read) |
 | `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image |
-| `--skip-local` | `false` | Skip local security checks (GlassWorm, Dependency Confusion, Malicious Install, CI/CD Poisoning, Lock File Integrity) |
+| `--local-checks` | `false` | Also run the [local security checks](local-checks.md) (GlassWorm, Dependency Confusion, Malicious Install, CI/CD Poisoning, Lock File Integrity), as [`detect`](#local-only-detection-detect) does. Off by default: they walk the whole scan path and are in beta |
+| `--skip-local` | `false` | Deprecated and no longer needed: the checks run only with `--local-checks`. Still accepted, with a warning |
 | `--check-registry` | `false` | Query npmjs.org to classify unknown npm scopes (requires network) |
 | `--runtime-only` | `false` | Report only runtime packages (see [Non-runtime packages](package-detection.md#non-runtime-packages)) |
 | `--runtime` | `on` | As for `collect`: read `/proc` for the in-use, used-by, needs-restart and restart-needed-by facts of a host scan, which needs root; `off` leaves them out |

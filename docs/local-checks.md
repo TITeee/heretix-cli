@@ -2,7 +2,7 @@
 
 > **Beta**: Local security checks are currently in beta. Detection rules may produce false positives, and coverage will expand in future releases.
 
-The `scan` and `detect` commands run five local checks that require no network access.
+The `detect` command, and `scan` with `--local-checks`, run five local checks that require no network access.
 
 **Automatic skip paths** — irrelevant directories are skipped to avoid false positives and unnecessary I/O:
 

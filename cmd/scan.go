@@ -28,6 +28,7 @@ var (
 	scanSkip          []string
 	scanOnly          []string
 	scanSkipLocal     bool
+	scanLocalChecks   bool
 	scanAPIURL        string
 	scanAPIKey        string
 	scanFormat        string
@@ -49,7 +50,10 @@ func init() {
 	scanCmd.Flags().StringSliceVar(&scanSkip, "skip", nil, "Sources to skip (e.g. --skip npm,pypi)")
 	scanCmd.Flags().StringSliceVar(&scanOnly, "only", nil, "Collect only these sources (e.g. --only windows); cannot be combined with --skip")
 	scanCmd.MarkFlagsMutuallyExclusive("only", "skip")
-	scanCmd.Flags().BoolVar(&scanSkipLocal, "skip-local", false, "Skip local security checks (GlassWorm, Dependency Confusion, Malicious Install, CI/CD Poisoning, Lock File Integrity)")
+	scanCmd.Flags().BoolVar(&scanLocalChecks, "local-checks", false, "Also run the local security checks (GlassWorm, Dependency Confusion, Malicious Install, CI/CD Poisoning, Lock File Integrity), as detect does")
+	// Kept so that existing pipelines do not fail: the checks are off unless --local-checks asks for them.
+	scanCmd.Flags().BoolVar(&scanSkipLocal, "skip-local", false, "No longer needed: the local security checks run only with --local-checks")
+	_ = scanCmd.Flags().MarkDeprecated("skip-local", "the local security checks run only with --local-checks")
 	// check flags
 	scanCmd.Flags().StringVar(&scanAPIURL, "api-url", defaultAPIURL, "Vulnerability API URL")
 	scanCmd.Flags().StringVar(&scanAPIKey, "api-key", "", "API key for authentication (or set HERETIX_API_KEY)")
@@ -102,7 +106,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 	} else {
 		intr.walk(func() {
 			inv, err = collectFromFilesystem(skip)
-			if err == nil && !scanSkipLocal {
+			if err == nil && scanLocalChecks && !scanSkipLocal {
 				localFindings, _ = detector.RunAll(scanScanPath, scanVerbose, false, scanCheckRegistry)
 			}
 		})
@@ -215,7 +219,7 @@ func collectFromImages(ctx context.Context, intr *interruptHandler, skip []strin
 		var inv *inventory.Inventory
 		intr.walk(func() {
 			inv, err = collector.CollectAll(rootfs, skip, scanVerbose, true, info.Env)
-			if err == nil && !scanSkipLocal {
+			if err == nil && scanLocalChecks && !scanSkipLocal {
 				if findings, detErr := detector.RunAll(rootfs, scanVerbose, true, scanCheckRegistry); detErr == nil {
 					allFindings = append(allFindings, findings...)
 				}
