@@ -3,6 +3,7 @@ package remediate
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -43,13 +44,16 @@ func TestRunLogFileIsPrivateAndNamedByStartTime(t *testing.T) {
 	if filepath.Base(log.Path()) != "remediate-20261217T021503Z.log" {
 		t.Errorf("path = %s", log.Path())
 	}
-	info, _ := os.Stat(log.Path())
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("file mode = %v, want 0600", info.Mode().Perm())
-	}
-	dirInfo, _ := os.Stat(filepath.Dir(log.Path()))
-	if dirInfo.Mode().Perm() != 0o700 {
-		t.Errorf("directory mode = %v, want 0700", dirInfo.Mode().Perm())
+	// Windows has no Unix file modes.
+	if runtime.GOOS != "windows" {
+		info, _ := os.Stat(log.Path())
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("file mode = %v, want 0600", info.Mode().Perm())
+		}
+		dirInfo, _ := os.Stat(filepath.Dir(log.Path()))
+		if dirInfo.Mode().Perm() != 0o700 {
+			t.Errorf("directory mode = %v, want 0700", dirInfo.Mode().Perm())
+		}
 	}
 	// A second run of the same second does not overwrite the first.
 	if _, err := OpenRunLog(filepath.Dir(log.Path()), time.Date(2026, 12, 17, 2, 15, 3, 0, time.UTC)); err == nil {

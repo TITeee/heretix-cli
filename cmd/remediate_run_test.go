@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -160,7 +161,8 @@ func TestRemediationAppliesAndReportsTheCounts(t *testing.T) {
 		t.Errorf("log:\n%s", raw)
 	}
 	info, _ := os.Stat(logs[0])
-	if info.Mode().Perm() != 0o600 {
+	// Windows has no Unix file modes, and remediate runs on Linux only.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("log mode = %v", info.Mode().Perm())
 	}
 	if !strings.Contains(string(raw), "recorded in heretix-management's audit log") {

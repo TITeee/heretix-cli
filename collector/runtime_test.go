@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -26,6 +27,9 @@ func fakeProc(t *testing.T, procRoot, pid, maps, exe, cgroup, comm string) {
 }
 
 func TestReadProcesses(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("reads /proc, whose paths and links have no Windows counterpart")
+	}
 	root := t.TempDir()
 	fakeProc(t, root, "100",
 		strings.Join([]string{
