@@ -81,6 +81,10 @@ heretix-api limits how many batch searches run at once, and how many one client 
 
 If a batch is still refused after that, its packages go unchecked, and the findings in them are missing. `check` and `scan` say so before the report (`N of M packages could not be checked`), list the errors after it, and **exit with code 2** even when the rest turned up findings, so an incomplete result is never taken for a clean or a complete one. With `--format json`, `summary.uncheckedPackages` is the number of packages not checked (`0` for a complete check).
 
+### When heretix-api cannot judge a package
+
+heretix-api can have nothing to compare a package with: a Windows release it does not cover, an Exchange Server update that is out of support, or an ecosystem or vendor whose data is not loaded yet. No findings for it does not mean it has no vulnerabilities, so `check` and `scan` print a warning for each before the report (`Windows Server 2028 10.0.29000.1 could not be checked: ...`), and `--format json` lists them under `coverage`. The exit code does not change. An older heretix-api names fewer cases.
+
 ## One-shot Scan (`scan`)
 
 Runs `collect` and `check` in a single command. No intermediate file needed.
@@ -343,7 +347,7 @@ Local findings: 6 (1 glassworm, 2 dep-confusion, 1 malicious-install, 1 cicd-poi
 
 Only JSON is written to stdout (includes both vulnerability results and local findings under `localFindings`). Progress logs go to stderr, so pipe processing works cleanly.
 
-Each entry under `results[]` carries `sourcePackage`, `category` (see [Non-runtime packages](package-detection.md#non-runtime-packages)) and `scope` (`excluded` for a dev/test-only dependency, or a non-runtime OS package) so a script can group by source package itself; results keep full per-binary-package granularity rather than the table's collapsed rows. `--runtime-only` drops results on non-runtime packages here too, matching the table and the exit code. `summary.aggregatedFindings` gives the collapsed count (one per source package + vulnerability) without requiring that regrouping, and `summary.uncheckedPackages` the number of packages whose search failed (see [When heretix-api refuses a search](#when-heretix-api-refuses-a-search)).
+Each entry under `results[]` carries `sourcePackage`, `category` (see [Non-runtime packages](package-detection.md#non-runtime-packages)) and `scope` (`excluded` for a dev/test-only dependency, or a non-runtime OS package) so a script can group by source package itself; results keep full per-binary-package granularity rather than the table's collapsed rows. `--runtime-only` drops results on non-runtime packages here too, matching the table and the exit code. `summary.aggregatedFindings` gives the collapsed count (one per source package + vulnerability) without requiring that regrouping, and `summary.uncheckedPackages` the number of packages whose search failed (see [When heretix-api refuses a search](#when-heretix-api-refuses-a-search)). `coverage` names what heretix-api could not judge: `unknownBuild` (`package`, `version`, `reason`) and `noData` (`ecosystem`, `packages`).
 
 Each vulnerability carries heretix-api's fix and distro fields as returned (empty string when the API has none):
 

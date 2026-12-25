@@ -149,6 +149,9 @@ func runScan(cmd *cobra.Command, args []string) error {
 	for _, w := range truncatedWarnings(result) {
 		fmt.Fprintln(os.Stderr, w)
 	}
+	for _, w := range coverageWarnings(result) {
+		fmt.Fprintln(os.Stderr, w)
+	}
 
 	scanLabel := scanScanPath
 	if scanImage != "" {

@@ -71,6 +71,24 @@ func truncatedWarnings(r *checker.CheckResult) []string {
 	return out
 }
 
+// coverageWarnings names what heretix-api could not judge: no findings for it
+// does not mean no vulnerabilities. The exit code does not change, as a host
+// can hold such a product for good.
+func coverageWarnings(r *checker.CheckResult) []string {
+	var out []string
+	for _, u := range r.Coverage.UnknownBuild {
+		out = append(out, fmt.Sprintf("Warning: %s %s could not be checked: %s", u.Package, u.Version, u.Reason))
+	}
+	for _, n := range r.Coverage.NoData {
+		noun := "packages"
+		if n.Packages == 1 {
+			noun = "package"
+		}
+		out = append(out, fmt.Sprintf("Warning: %d %s %s could not be checked: heretix-api has no data loaded for that ecosystem.", n.Packages, n.Ecosystem, noun))
+	}
+	return out
+}
+
 // checkExitCode is the exit code of check and scan: 2 when part of the check
 // failed (the results can't be trusted to be complete, whatever they show),
 // else 1 when there is anything to report, else 0.

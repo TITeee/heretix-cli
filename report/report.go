@@ -490,12 +490,14 @@ func PrintJSON(w io.Writer, inv *inventory.Inventory, result *checker.CheckResul
 		Hostname      string              `json:"hostname"`
 		Results       []jsonPackageResult `json:"results"`
 		Errors        []string            `json:"errors,omitempty"`
+		Coverage      checker.Coverage    `json:"coverage"`
 		Summary       jsonSummary         `json:"summary"`
 		LocalFindings []detector.Finding  `json:"localFindings,omitempty"`
 	}{
 		Hostname:      result.Hostname,
 		Results:       results,
 		Errors:        result.Errors,
+		Coverage:      result.Coverage,
 		Summary:       jsonSummary{AggregatedFindings: len(buildRows(inv, result, opts)), UncheckedPackages: result.Unchecked},
 		LocalFindings: findings,
 	}

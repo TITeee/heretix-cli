@@ -3,6 +3,7 @@ package collector
 import (
 	"fmt"
 	"log"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -45,13 +46,31 @@ type windowsVersion struct {
 // root, like the global npm and pip fallbacks (see isFilesystemRoot).
 type WindowsCollector struct{}
 
+// windowsHost reads the live host; tests put fixed values in its place.
+type windowsHost struct {
+	version   func() (windowsVersion, error)
+	features  func() ([]string, error)
+	dotNet    func() (dotNetFrameworkInstall, error)
+	exchange  func() (exchangeInstall, error)
+	sqlServer func() ([]sqlServerInstance, error)
+}
+
+var liveWindowsHost = windowsHost{
+	version: readWindowsVersion, features: readWindowsFeatures, dotNet: readDotNetFramework,
+	exchange: readExchange, sqlServer: readSQLServer,
+}
+
 func (c *WindowsCollector) Name() string { return "windows" }
 
 func (c *WindowsCollector) Collect(scanPath string, verbose bool, isContainer bool) ([]inventory.Package, error) {
 	if isContainer || !isFilesystemRoot(scanPath) {
 		return nil, nil
 	}
-	v, err := readWindowsVersion()
+	return liveWindowsHost.packages(verbose)
+}
+
+func (h windowsHost) packages(verbose bool) ([]inventory.Package, error) {
+	v, err := h.version()
 	if err != nil {
 		return nil, fmt.Errorf("read the Windows version from %s: %w", windowsVersionKey, err)
 	}
@@ -59,17 +78,28 @@ func (c *WindowsCollector) Collect(scanPath string, verbose bool, isContainer bo
 	if warning != "" {
 		log.Printf("Warning: %s", warning)
 	}
-	if !ok {
-		if verbose {
-			log.Printf("[windows] %q (%s, build %d) is not a Windows Server release to check", v.ProductName, v.InstallationType, v.Build)
-		}
+	if !v.isServer() {
 		return nil, nil
 	}
+	// Exchange and SQL Server are judged by their own builds, so they are read
+	// whether or not the OS could be reported.
+	var pkgs []inventory.Package
+	if ok {
+		pkgs = append(pkgs, h.osPackage(p, verbose))
+	}
+	if release := windowsServerReleases[v.Build]; release != "" {
+		pkgs = append(pkgs, h.dotNetPackages(release, verbose)...)
+	}
+	return append(pkgs, h.serverProducts(verbose)...), nil
+}
+
+// osPackage is the OS package with the features installed on the server.
+func (h windowsHost) osPackage(p inventory.Package, verbose bool) inventory.Package {
 	if verbose {
 		log.Printf("[windows] %s %s", p.Name, p.Version)
 	}
 	// Best effort: without them every finding is reported, as before.
-	if features, err := readWindowsFeatures(); err != nil {
+	if features, err := h.features(); err != nil {
 		if verbose {
 			log.Printf("[windows] installed features not read, so role findings cannot be set aside: %v", err)
 		}
@@ -79,26 +109,36 @@ func (c *WindowsCollector) Collect(scanPath string, verbose bool, isContainer bo
 			log.Printf("[windows] %d optional features installed", len(features))
 		}
 	}
-	pkgs := []inventory.Package{p}
-	// Best effort as well: the OS is checked either way.
-	if dn, err := readDotNetFramework(); err != nil {
+	return p
+}
+
+// dotNetPackages are the .NET Framework releases installed on a Windows Server
+// release ("2022"). Best effort: the OS is checked either way.
+func (h windowsHost) dotNetPackages(release string, verbose bool) []inventory.Package {
+	dn, err := h.dotNet()
+	if err != nil {
 		if verbose {
 			log.Printf("[windows] .NET Framework not read: %v", err)
 		}
-	} else {
-		more, warnings := dotNetFrameworkPackages(windowsServerReleases[v.Build], dn)
-		for _, w := range warnings {
-			log.Printf("Warning: %s", w)
-		}
-		if verbose {
-			for _, d := range more {
-				log.Printf("[windows] %s %s", d.Name, d.Version)
-			}
-		}
-		pkgs = append(pkgs, more...)
+		return nil
 	}
-	// And Exchange Server, when the server has it.
-	if ex, err := readExchange(); err != nil {
+	pkgs, warnings := dotNetFrameworkPackages(release, dn)
+	for _, w := range warnings {
+		log.Printf("Warning: %s", w)
+	}
+	if verbose {
+		for _, d := range pkgs {
+			log.Printf("[windows] %s %s", d.Name, d.Version)
+		}
+	}
+	return pkgs
+}
+
+// serverProducts are Exchange Server and the SQL Server instances, when the
+// server has any. Best effort, as the .NET Framework.
+func (h windowsHost) serverProducts(verbose bool) []inventory.Package {
+	var pkgs []inventory.Package
+	if ex, err := h.exchange(); err != nil {
 		if verbose {
 			log.Printf("[windows] Exchange Server not read: %v", err)
 		}
@@ -114,8 +154,7 @@ func (c *WindowsCollector) Collect(scanPath string, verbose bool, isContainer bo
 		}
 		pkgs = append(pkgs, more...)
 	}
-	// And the SQL Server instances, when the server has any.
-	if instances, err := readSQLServer(); err != nil {
+	if instances, err := h.sqlServer(); err != nil {
 		if verbose {
 			log.Printf("[windows] SQL Server not read: %v", err)
 		}
@@ -131,7 +170,7 @@ func (c *WindowsCollector) Collect(scanPath string, verbose bool, isContainer bo
 		}
 		pkgs = append(pkgs, more...)
 	}
-	return pkgs, nil
+	return pkgs
 }
 
 // parseWindowsFeatures reads the feature names readWindowsFeatures' query
@@ -152,25 +191,59 @@ func parseWindowsFeatures(out string) []string {
 	return features
 }
 
-// windowsServerPackage builds the package for a Windows Server host. ok is
-// false for anything else: a client Windows, Nano Server (serviced as a
-// container image), or a release heretix-api does not import. warning
-// explains a Windows Server that is left out, so a scan does not look as if
-// it had checked the OS.
+// isServer is whether the host is a Windows Server: not a client Windows, nor
+// Nano Server, which is serviced as a container image.
+func (v windowsVersion) isServer() bool {
+	return v.InstallationType == "Server" || v.InstallationType == "Server Core"
+}
+
+var windowsServerName = regexp.MustCompile(`^Windows Server (\d{4}(?: R2)?)\b`)
+
+// otherWindowsServerRelease names a release heretix-api does not import: by the
+// product name when it says one, else by the build. An annual channel release
+// (23H2, build 25398) calls itself 2022, whose fixes are not its own, so a name
+// that belongs to an imported release is not used.
+func otherWindowsServerRelease(v windowsVersion) string {
+	if m := windowsServerName.FindStringSubmatch(v.ProductName); m != nil {
+		imported := false
+		for _, name := range windowsServerReleases {
+			imported = imported || name == m[1]
+		}
+		if !imported {
+			return m[1]
+		}
+	}
+	return fmt.Sprintf("build %d", v.Build)
+}
+
+// windowsServerPackage builds the package for a Windows Server host. A release
+// heretix-api does not import is reported too, so that what reads the SBOM can
+// say it was not checked; warning says so here. ok is false when there is
+// nothing to report: a client Windows, Nano Server, or a server whose update
+// revision could not be read. warning explains each of them, so a scan does not
+// look as if it had checked the OS.
 func windowsServerPackage(v windowsVersion) (p inventory.Package, ok bool, warning string) {
+	if !v.isServer() {
+		return inventory.Package{}, false, fmt.Sprintf(
+			"%s is not covered, so neither Windows nor the Microsoft products on it are checked; only Windows Server 2016, 2019, 2022 and 2025 are",
+			WindowsOSName(v.ProductName, v.Build, fmt.Sprintf("build %d", v.Build)))
+	}
 	var suffix string
-	switch v.InstallationType {
-	case "Server":
-	case "Server Core":
+	if v.InstallationType == "Server Core" {
 		suffix = " (Server Core installation)"
-	default:
-		return inventory.Package{}, false, ""
 	}
 
 	release, known := windowsServerReleases[v.Build]
 	if !known {
-		return inventory.Package{}, false, fmt.Sprintf(
-			"%s (build %d) is not covered by the OS vulnerability check; only Windows Server 2016, 2019, 2022 and 2025 are",
+		version := fmt.Sprint(v.Build)
+		if v.Major > 0 { // not recorded before Windows Server 2016
+			version = fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Build)
+		}
+		if v.HasUBR {
+			version += fmt.Sprintf(".%d", v.UBR)
+		}
+		return windowsOSPackage("Windows Server "+otherWindowsServerRelease(v)+suffix, version), true, fmt.Sprintf(
+			"%s (build %d) is not covered: vulnerabilities in the OS and the .NET Framework are not reported; only those of Windows Server 2016, 2019, 2022 and 2025 are",
 			v.ProductName, v.Build)
 	}
 	// Without the UBR the version would read as the release's first build,
@@ -180,20 +253,25 @@ func windowsServerPackage(v windowsVersion) (p inventory.Package, ok bool, warni
 			"%s: the update build revision (UBR) could not be read, so the OS is not checked", v.ProductName)
 	}
 
+	return windowsOSPackage("Windows Server "+release+suffix, fmt.Sprintf("%d.%d.%d.%d", v.Major, v.Minor, v.Build, v.UBR)), true, ""
+}
+
+func windowsOSPackage(name, version string) inventory.Package {
 	return inventory.Package{
-		Name:      "Windows Server " + release + suffix,
-		Version:   fmt.Sprintf("%d.%d.%d.%d", v.Major, v.Minor, v.Build, v.UBR),
+		Name:      name,
+		Version:   version,
 		Ecosystem: "advisory",
 		Source:    "windows-registry",
 		Location:  windowsVersionKey,
 		Supplier:  "Microsoft Corporation",
-	}, true, ""
+	}
 }
 
 // WindowsServerPackageFromRegistry builds the OS package from registry values
 // read by something other than WindowsCollector, as a tool that works from a
 // saved copy of them does. ubr is nil when the value could not be read. The
-// returned warning explains a Windows Server that is left out (ok is false).
+// returned warning explains one that is not checked: a release heretix-api does
+// not import, which is still reported, or one that is left out (ok is false).
 func WindowsServerPackageFromRegistry(productName, installationType string, major, minor, build uint64, ubr *uint64) (p inventory.Package, ok bool, warning string) {
 	v := windowsVersion{
 		ProductName:      productName,

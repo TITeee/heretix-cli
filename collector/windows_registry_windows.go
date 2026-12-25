@@ -53,7 +53,7 @@ func readWindowsVersion() (windowsVersion, error) {
 	}
 
 	// CurrentMajorVersionNumber exists from Windows 10 / Server 2016, the
-	// oldest release checked; older ones are left out by their build anyway.
+	// oldest release this program runs on.
 	v.Major, _, _ = k.GetIntegerValue("CurrentMajorVersionNumber")
 	v.Minor, _, _ = k.GetIntegerValue("CurrentMinorVersionNumber")
 

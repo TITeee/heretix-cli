@@ -2,6 +2,7 @@ package checker
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,12 +79,61 @@ type CheckResult struct {
 	Hostname string          `json:"hostname"`
 	Results  []PackageResult `json:"results"`
 	Errors   []string        `json:"errors,omitempty"`
+	// Coverage names what heretix-api could not judge, so that no findings
+	// for it is not read as no vulnerabilities.
+	Coverage Coverage `json:"coverage"`
 
 	// Queried is how many packages were sent to the API, and Unchecked how
 	// many of those sit in a batch that failed even after retries — so
 	// their findings are missing from Results.
 	Queried   int `json:"-"`
 	Unchecked int `json:"-"`
+}
+
+// Coverage is what heretix-api says an empty answer does not mean.
+type Coverage struct {
+	// NoData lists the ecosystems nothing is loaded for.
+	NoData []NoDataEcosystem `json:"noData,omitempty"`
+	// UnknownBuild lists the builds it cannot judge, with its reason for each.
+	UnknownBuild []UnknownBuild `json:"unknownBuild,omitempty"`
+}
+
+// NoDataEcosystem is an ecosystem heretix-api has nothing loaded for, and how
+// many of the packages checked belong to it.
+type NoDataEcosystem struct {
+	Ecosystem string `json:"ecosystem"`
+	Packages  int    `json:"packages"`
+}
+
+// UnknownBuild is a build heretix-api cannot judge: a Windows release it does
+// not cover, an Exchange update out of support, ...
+type UnknownBuild struct {
+	Package string `json:"package"`
+	Version string `json:"version"`
+	Reason  string `json:"reason"`
+}
+
+// add merges the answer of another batch: the packages of an ecosystem add up,
+// and a build asked about twice (two SQL Server instances) is named once.
+// Sorted, as the batches come back in any order.
+func (c *Coverage) add(o Coverage) {
+	for _, n := range o.NoData {
+		i := slices.IndexFunc(c.NoData, func(e NoDataEcosystem) bool { return e.Ecosystem == n.Ecosystem })
+		if i < 0 {
+			c.NoData = append(c.NoData, n)
+		} else {
+			c.NoData[i].Packages += n.Packages
+		}
+	}
+	for _, u := range o.UnknownBuild {
+		if !slices.Contains(c.UnknownBuild, u) {
+			c.UnknownBuild = append(c.UnknownBuild, u)
+		}
+	}
+	slices.SortFunc(c.NoData, func(a, b NoDataEcosystem) int { return strings.Compare(a.Ecosystem, b.Ecosystem) })
+	slices.SortFunc(c.UnknownBuild, func(a, b UnknownBuild) int {
+		return cmp.Or(strings.Compare(a.Package, b.Package), strings.Compare(a.Version, b.Version))
+	})
 }
 
 // Options configures the vulnerability checker.
@@ -115,6 +166,8 @@ type batchPackage struct {
 // batchResponse is the response from the batch endpoint.
 type batchResponse struct {
 	Results []batchResult `json:"results"`
+	// Absent from a heretix-api that does not say.
+	Coverage Coverage `json:"coverage"`
 }
 
 // batchResult is one package's entry in batchResponse.
@@ -171,7 +224,7 @@ func Check(ctx context.Context, inv *inventory.Inventory, opts Options) (*CheckR
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			batchResults, err := sendBatchWithRetry(ctx, client, opts.APIURL, opts.APIKey, pkgs)
+			batch, err := sendBatchWithRetry(ctx, client, opts.APIURL, opts.APIKey, pkgs)
 			mu.Lock()
 			defer mu.Unlock()
 			result.Queried += queryable(pkgs)
@@ -184,7 +237,8 @@ func Check(ctx context.Context, inv *inventory.Inventory, opts Options) (*CheckR
 				return
 			}
 
-			for _, r := range batchResults {
+			result.Coverage.add(batch.Coverage)
+			for _, r := range batch.Results {
 				key := r.Package + "\t" + r.Version + "\t" + r.Ecosystem
 				meta := pkgMeta[key]
 				// Check if any vulnerability is an approximate match
@@ -221,7 +275,7 @@ func Check(ctx context.Context, inv *inventory.Inventory, opts Options) (*CheckR
 }
 
 // sendBatch sends a single batch request to the API.
-func sendBatch(ctx context.Context, client *http.Client, apiURL, apiKey string, pkgs []inventory.Package) ([]batchResult, error) {
+func sendBatch(ctx context.Context, client *http.Client, apiURL, apiKey string, pkgs []inventory.Package) (*batchResponse, error) {
 	reqBody := batchRequest{}
 	for _, p := range pkgs {
 		if p.Name == "" || p.Version == "" || p.Ecosystem == "" {
@@ -236,7 +290,7 @@ func sendBatch(ctx context.Context, client *http.Client, apiURL, apiKey string, 
 		})
 	}
 	if len(reqBody.Packages) == 0 {
-		return nil, nil
+		return &batchResponse{}, nil
 	}
 
 	body, err := json.Marshal(reqBody)
@@ -270,7 +324,7 @@ func sendBatch(ctx context.Context, client *http.Client, apiURL, apiKey string, 
 		return nil, fmt.Errorf("decode API response: %w", err)
 	}
 
-	return batchResp.Results, nil
+	return &batchResp, nil
 }
 
 // DefaultConcurrency is how many batch searches run at once when --concurrency
@@ -348,12 +402,12 @@ func retryWait(asked time.Duration) time.Duration {
 // answers 429 — it refuses a batch search past its concurrency cap or a
 // client's per-minute limit, and says when to come back. Any other failure
 // is final: a 401 won't get better, and a 5xx may have done the work.
-func sendBatchWithRetry(ctx context.Context, client *http.Client, apiURL, apiKey string, pkgs []inventory.Package) ([]batchResult, error) {
+func sendBatchWithRetry(ctx context.Context, client *http.Client, apiURL, apiKey string, pkgs []inventory.Package) (*batchResponse, error) {
 	for attempt := 1; ; attempt++ {
-		results, err := sendBatch(ctx, client, apiURL, apiKey, pkgs)
+		resp, err := sendBatch(ctx, client, apiURL, apiKey, pkgs)
 		var se *statusError
 		if err == nil || !errors.As(err, &se) || se.Status != http.StatusTooManyRequests || attempt == maxBatchAttempts {
-			return results, err
+			return resp, err
 		}
 		wait := retryWait(se.RetryAfter)
 		log.Printf("API refused a batch search (429); retrying in %s (attempt %d of %d)", wait, attempt+1, maxBatchAttempts)

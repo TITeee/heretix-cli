@@ -85,12 +85,12 @@ func TestSendBatchWithRetry_RetriesA429AfterRetryAfter(t *testing.T) {
 	}))
 	defer server.Close()
 
-	results, err := sendBatchWithRetry(context.Background(), server.Client(), server.URL, "k", onePackage())
+	resp, err := sendBatchWithRetry(context.Background(), server.Client(), server.URL, "k", onePackage())
 	if err != nil {
 		t.Fatalf("sendBatchWithRetry returned an error: %v", err)
 	}
-	if len(results) != 1 || calls.Load() != 3 {
-		t.Errorf("got %d results after %d calls, want 1 result after 3", len(results), calls.Load())
+	if len(resp.Results) != 1 || calls.Load() != 3 {
+		t.Errorf("got %d results after %d calls, want 1 result after 3", len(resp.Results), calls.Load())
 	}
 	if len(*waits) != 2 || (*waits)[0] != 7*time.Second || (*waits)[1] != 7*time.Second {
 		t.Errorf("waits = %v, want two waits of the Retry-After 7s", *waits)

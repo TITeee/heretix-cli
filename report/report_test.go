@@ -262,6 +262,21 @@ func TestPrintJSON(t *testing.T) {
 		}
 	})
 
+	t.Run("names what could not be judged", func(t *testing.T) {
+		var buf bytes.Buffer
+		result := &checker.CheckResult{Coverage: checker.Coverage{UnknownBuild: []checker.UnknownBuild{{Package: "Windows 11", Version: "10.0.22631.1", Reason: "no data"}}}}
+		if err := PrintJSON(&buf, emptyInventory(), result, nil, Options{}); err != nil {
+			t.Fatalf("PrintJSON returned an error: %v", err)
+		}
+		var decoded struct{ Coverage checker.Coverage }
+		if err := json.Unmarshal(buf.Bytes(), &decoded); err != nil {
+			t.Fatalf("output is not valid JSON: %v", err)
+		}
+		if len(decoded.Coverage.UnknownBuild) != 1 || decoded.Coverage.UnknownBuild[0].Reason != "no data" {
+			t.Errorf("coverage = %+v, want the build with its reason", decoded.Coverage)
+		}
+	})
+
 	t.Run("omits localFindings entirely when there are none", func(t *testing.T) {
 		var buf bytes.Buffer
 		if err := PrintJSON(&buf, emptyInventory(), &checker.CheckResult{}, nil, Options{}); err != nil {

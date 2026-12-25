@@ -3,8 +3,10 @@ package checker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -230,15 +232,15 @@ func TestSendBatch_PreservesFullVulnerabilityShape(t *testing.T) {
 	defer server.Close()
 
 	pkgs := []inventory.Package{{Name: "openssl-libs", Version: "1:3.5.5-6.0.1.el9_8", Ecosystem: "Oracle Linux:9"}}
-	results, err := sendBatch(context.Background(), server.Client(), server.URL, "", pkgs)
+	resp, err := sendBatch(context.Background(), server.Client(), server.URL, "", pkgs)
 	if err != nil {
 		t.Fatalf("sendBatch returned an error: %v", err)
 	}
-	if len(results) != 1 || len(results[0].Vulnerabilities) != 1 {
-		t.Fatalf("expected exactly one package with one vulnerability, got %+v", results)
+	if len(resp.Results) != 1 || len(resp.Results[0].Vulnerabilities) != 1 {
+		t.Fatalf("expected exactly one package with one vulnerability, got %+v", resp.Results)
 	}
 
-	v := results[0].Vulnerabilities[0]
+	v := resp.Results[0].Vulnerabilities[0]
 	if v.FixedVersion != "10:3.5.1-7.0.1.el9_7_fips" {
 		t.Errorf("FixedVersion = %q, want the fips fix version from the response", v.FixedVersion)
 	}
@@ -288,15 +290,15 @@ func TestSendBatch_ParsesDistroPriorityAndFixStatus(t *testing.T) {
 	defer server.Close()
 
 	pkgs := []inventory.Package{{Name: "libtiff", Version: "4.4.0-13.el9", Ecosystem: "Red Hat:9"}}
-	results, err := sendBatch(context.Background(), server.Client(), server.URL, "", pkgs)
+	resp, err := sendBatch(context.Background(), server.Client(), server.URL, "", pkgs)
 	if err != nil {
 		t.Fatalf("sendBatch returned an error: %v", err)
 	}
-	if len(results) != 1 || len(results[0].Vulnerabilities) != 2 {
-		t.Fatalf("expected one package with two vulnerabilities, got %+v", results)
+	if len(resp.Results) != 1 || len(resp.Results[0].Vulnerabilities) != 2 {
+		t.Fatalf("expected one package with two vulnerabilities, got %+v", resp.Results)
 	}
 
-	unfixed, fixed := results[0].Vulnerabilities[0], results[0].Vulnerabilities[1]
+	unfixed, fixed := resp.Results[0].Vulnerabilities[0], resp.Results[0].Vulnerabilities[1]
 	if unfixed.DistroPriority != "low" || unfixed.FixStatus != "will_not_fix" || unfixed.FixStatusDetail != "Will not fix" {
 		t.Errorf("unfixed: got distroPriority=%q fixStatus=%q fixStatusDetail=%q", unfixed.DistroPriority, unfixed.FixStatus, unfixed.FixStatusDetail)
 	}
@@ -317,12 +319,12 @@ func TestSendBatch_SkipsRequestWhenEveryPackageIsIncomplete(t *testing.T) {
 	// building the request body, and an empty request body would be a
 	// wasted round trip against the real API.
 	pkgs := []inventory.Package{{Name: "foo", Version: "1.0"}}
-	results, err := sendBatch(context.Background(), server.Client(), server.URL, "", pkgs)
+	resp, err := sendBatch(context.Background(), server.Client(), server.URL, "", pkgs)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if results != nil {
-		t.Errorf("expected nil results, got %+v", results)
+	if len(resp.Results) != 0 {
+		t.Errorf("expected no results, got %+v", resp.Results)
 	}
 	if called {
 		t.Error("expected sendBatch to skip the HTTP request entirely, but the server was called")
@@ -541,5 +543,32 @@ func TestCheck_SendsSourcePackageAndVersion(t *testing.T) {
 	raw, _ := json.Marshal(got.Packages[1])
 	if strings.Contains(string(raw), "source") {
 		t.Errorf("lodash sent with source fields: %s", raw)
+	}
+}
+
+// What heretix-api could not judge is kept, added up over the batches.
+func TestCheck_KeepsCoverageOverBatches(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"results": [], "coverage": {
+			"noData": [{"ecosystem": "npm", "packages": 2}, {"ecosystem": "Go", "packages": 1}],
+			"unknownBuild": [{"package": "Windows Server 2028", "version": "10.0.29000.1", "reason": "no data"}]
+		}}`))
+	}))
+	defer server.Close()
+
+	inv := &inventory.Inventory{}
+	for i := range 1001 { // two batches
+		inv.Packages = append(inv.Packages, inventory.Package{Name: fmt.Sprintf("p%d", i), Version: "1.0.0", Ecosystem: "npm"})
+	}
+	result, err := Check(context.Background(), inv, Options{APIURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Coverage{
+		NoData:       []NoDataEcosystem{{"Go", 2}, {"npm", 4}},
+		UnknownBuild: []UnknownBuild{{"Windows Server 2028", "10.0.29000.1", "no data"}},
+	}
+	if !reflect.DeepEqual(result.Coverage, want) {
+		t.Errorf("Coverage = %+v, want %+v", result.Coverage, want)
 	}
 }

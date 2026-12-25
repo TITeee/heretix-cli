@@ -50,6 +50,8 @@ On a Windows Server host, the OS itself is reported as one package, read from `H
 
 heretix-api reports the CVEs whose fixing update has a higher build than this one, so a server one month behind gets that month's CVEs, and a server on the latest update gets none. Installed KBs are not read: cumulative updates replace each other, so the build alone says which fixes are in.
 
+A Windows Server release heretix-api has no data for (an annual channel release such as 23H2, or one newer than 2025) is reported under its own name, or its build when the name is another release's, with a warning: vulnerabilities in the OS and its .NET Framework cannot be reported, and heretix-api says so in its answer. Exchange Server and SQL Server on it are still reported and checked, as they are judged by their own builds. Windows 10 and 11 and Nano Server are not covered: a warning says so, and nothing is reported for them.
+
 Each .NET Framework release installed on the server is a package of its own, named as the Security Update Guide names it per release and OS:
 
 | Field | Value |

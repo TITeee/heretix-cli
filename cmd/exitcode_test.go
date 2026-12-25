@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -120,5 +121,27 @@ func TestOnlyAndSkipAreExclusive(t *testing.T) {
 				t.Errorf("--only with --skip: err = %v, want a mutually-exclusive error", err)
 			}
 		})
+	}
+}
+
+func TestCoverageWarnings(t *testing.T) {
+	r := &checker.CheckResult{Queried: 3, Coverage: checker.Coverage{
+		UnknownBuild: []checker.UnknownBuild{{Package: "Windows Server 2028", Version: "10.0.29000.1", Reason: "heretix-api has no data for this product."}},
+		NoData:       []checker.NoDataEcosystem{{Ecosystem: "npm", Packages: 2}, {Ecosystem: "Go", Packages: 1}},
+	}}
+	want := []string{
+		"Warning: Windows Server 2028 10.0.29000.1 could not be checked: heretix-api has no data for this product.",
+		"Warning: 2 npm packages could not be checked: heretix-api has no data loaded for that ecosystem.",
+		"Warning: 1 Go package could not be checked: heretix-api has no data loaded for that ecosystem.",
+	}
+	if got := coverageWarnings(r); !slices.Equal(got, want) {
+		t.Errorf("coverageWarnings = %q, want %q", got, want)
+	}
+	// A warning only: a host can hold such a product for good.
+	if got := checkExitCode(r, false, false); got != 0 {
+		t.Errorf("checkExitCode = %d, want 0", got)
+	}
+	if got := coverageWarnings(&checker.CheckResult{}); got != nil {
+		t.Errorf("full coverage got warnings: %q", got)
 	}
 }
