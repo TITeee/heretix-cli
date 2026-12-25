@@ -16,9 +16,28 @@ jobs:
 
       - run: go vet ./...
 
+      # The Windows-only code is not compiled, so not vetted, by the run above.
+      - run: GOOS=windows go vet ./...
+
       - run: go test ./... -cover
 
       - run: go build ./...
 
       # The release also ships a macOS (Apple Silicon) binary.
       - run: GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null .
+
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      # testdata must be read byte for byte, not converted to CRLF.
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.0"
+
+      - run: go test ./...
+
+      - run: go build ./...
