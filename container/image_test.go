@@ -26,13 +26,15 @@ func buildTar(t *testing.T, headers []*tar.Header, data map[string]string) []byt
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	for _, h := range headers {
-		if content, ok := data[h.Name]; ok {
+		content, ok := data[h.Name]
+		ok = ok && h.Typeflag == tar.TypeReg
+		if ok {
 			h.Size = int64(len(content))
 		}
 		if err := tw.WriteHeader(h); err != nil {
 			t.Fatalf("WriteHeader(%q): %v", h.Name, err)
 		}
-		if content, ok := data[h.Name]; ok {
+		if ok {
 			if _, err := tw.Write([]byte(content)); err != nil {
 				t.Fatalf("Write(%q): %v", h.Name, err)
 			}
@@ -44,15 +46,15 @@ func buildTar(t *testing.T, headers []*tar.Header, data map[string]string) []byt
 	return buf.Bytes()
 }
 
-func TestExtractTar_RegularFileAndDirectory(t *testing.T) {
+func TestExtract_RegularFileAndDirectory(t *testing.T) {
 	destDir := t.TempDir()
 	data := buildTar(t, []*tar.Header{
 		{Name: "etc/", Typeflag: tar.TypeDir, Mode: 0755},
 		{Name: "etc/hostname", Typeflag: tar.TypeReg, Mode: 0644},
 	}, map[string]string{"etc/hostname": "myhost\n"})
 
-	if err := extractTar(bytes.NewReader(data), destDir); err != nil {
-		t.Fatalf("extractTar returned an error: %v", err)
+	if _, err := extract(bytes.NewReader(data), destDir, defaultLimits); err != nil {
+		t.Fatalf("extract returned an error: %v", err)
 	}
 
 	content, err := os.ReadFile(filepath.Join(destDir, "etc", "hostname"))
@@ -64,18 +66,18 @@ func TestExtractTar_RegularFileAndDirectory(t *testing.T) {
 	}
 }
 
-// TestExtractTar_RejectsPathTraversal reproduces a classic tar-slip attack:
+// TestExtract_RejectsPathTraversal reproduces a classic tar-slip attack:
 // a layer entry named "../../etc/passwd" that would otherwise write outside
 // destDir if the leading ".." weren't rejected.
-func TestExtractTar_RejectsPathTraversal(t *testing.T) {
+func TestExtract_RejectsPathTraversal(t *testing.T) {
 	destDir := t.TempDir()
 	parent := filepath.Dir(destDir)
 	data := buildTar(t, []*tar.Header{
 		{Name: "../escaped.txt", Typeflag: tar.TypeReg, Mode: 0644},
 	}, map[string]string{"../escaped.txt": "pwned"})
 
-	if err := extractTar(bytes.NewReader(data), destDir); err != nil {
-		t.Fatalf("extractTar returned an error: %v", err)
+	if _, err := extract(bytes.NewReader(data), destDir, defaultLimits); err != nil {
+		t.Fatalf("extract returned an error: %v", err)
 	}
 
 	if _, err := os.Stat(filepath.Join(parent, "escaped.txt")); err == nil {
@@ -83,9 +85,9 @@ func TestExtractTar_RejectsPathTraversal(t *testing.T) {
 	}
 }
 
-// TestExtractTar_RejectsHardLinkEscapingDestDir reproduces a hard-link
+// TestExtract_RejectsHardLinkEscapingDestDir reproduces a hard-link
 // variant of the same escape: TypeLink pointing its Linkname outside destDir.
-func TestExtractTar_RejectsHardLinkEscapingDestDir(t *testing.T) {
+func TestExtract_RejectsHardLinkEscapingDestDir(t *testing.T) {
 	destDir := t.TempDir()
 	outsideFile := filepath.Join(filepath.Dir(destDir), "outside-target.txt")
 	if err := os.WriteFile(outsideFile, []byte("secret"), 0644); err != nil {
@@ -97,8 +99,8 @@ func TestExtractTar_RejectsHardLinkEscapingDestDir(t *testing.T) {
 		{Name: "link-to-outside", Typeflag: tar.TypeLink, Linkname: "../outside-target.txt"},
 	}, nil)
 
-	if err := extractTar(bytes.NewReader(data), destDir); err != nil {
-		t.Fatalf("extractTar returned an error: %v", err)
+	if _, err := extract(bytes.NewReader(data), destDir, defaultLimits); err != nil {
+		t.Fatalf("extract returned an error: %v", err)
 	}
 
 	if _, err := os.Lstat(filepath.Join(destDir, "link-to-outside")); err == nil {
@@ -106,15 +108,15 @@ func TestExtractTar_RejectsHardLinkEscapingDestDir(t *testing.T) {
 	}
 }
 
-func TestExtractTar_AllowsHardLinkWithinDestDir(t *testing.T) {
+func TestExtract_AllowsHardLinkWithinDestDir(t *testing.T) {
 	destDir := t.TempDir()
 	data := buildTar(t, []*tar.Header{
 		{Name: "real.txt", Typeflag: tar.TypeReg, Mode: 0644},
 		{Name: "link.txt", Typeflag: tar.TypeLink, Linkname: "real.txt"},
 	}, map[string]string{"real.txt": "content"})
 
-	if err := extractTar(bytes.NewReader(data), destDir); err != nil {
-		t.Fatalf("extractTar returned an error: %v", err)
+	if _, err := extract(bytes.NewReader(data), destDir, defaultLimits); err != nil {
+		t.Fatalf("extract returned an error: %v", err)
 	}
 
 	content, err := os.ReadFile(filepath.Join(destDir, "link.txt"))

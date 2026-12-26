@@ -1,13 +1,11 @@
 package container
 
 import (
-	"archive/tar"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,7 +98,7 @@ func ExtractImageWith(ctx context.Context, imageRef string, opts Options) (strin
 		fmt.Fprintf(os.Stderr, "[container] extracting layers to %s...\n", dir)
 	}
 
-	if err := extractLayers(img, dir); err != nil {
+	if err := extractLayers(img, dir, opts.Verbose); err != nil {
 		cleanup()
 		return "", Info{}, nil, fmt.Errorf("extract layers: %w", err)
 	}
@@ -306,77 +304,19 @@ func shortError(err error) string {
 
 // extractLayers flattens all image layers into destDir.
 // mutate.Extract handles layer ordering and whiteout file processing automatically.
-func extractLayers(img v1.Image, destDir string) error {
+func extractLayers(img v1.Image, destDir string, verbose bool) error {
 	rc := mutate.Extract(img)
 	defer rc.Close()
-	return extractTar(rc, destDir)
-}
-
-// extractTar walks a tar stream and writes its entries into destDir, guarding
-// against path traversal (a "../" entry escaping destDir) and hard links
-// whose target resolves outside destDir. Split out from extractLayers so
-// this security-relevant logic can be exercised with a synthetic tar stream
-// in tests, without needing a real v1.Image.
-func extractTar(r io.Reader, destDir string) error {
-	tr := tar.NewReader(r)
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("read tar: %w", err)
-		}
-
-		// Sanitize path to prevent traversal
-		cleanName := filepath.Clean(hdr.Name)
-		if strings.HasPrefix(cleanName, "..") {
-			continue
-		}
-		dest := filepath.Join(destDir, cleanName)
-
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(dest, 0755); err != nil {
-				return err
+	left, err := extract(rc, destDir, defaultLimits)
+	if err != nil {
+		return err
+	}
+	if len(left) > 0 {
+		fmt.Fprintf(os.Stderr, "Warning: entries of the image that could not be extracted and were not scanned: %d, the first: %s\n", len(left), left[0])
+		if verbose {
+			for _, l := range left {
+				fmt.Fprintf(os.Stderr, "[container] not extracted: %s\n", l)
 			}
-
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
-				return err
-			}
-			f, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, hdr.FileInfo().Mode())
-			if err != nil {
-				// Non-fatal: skip files we can't create (e.g. permission issues)
-				continue
-			}
-			const maxFileSize = 500 * 1024 * 1024 // 500 MB per file
-			if _, err := io.Copy(f, io.LimitReader(tr, maxFileSize)); err != nil {
-				f.Close()
-				return err
-			}
-			f.Close()
-
-		case tar.TypeSymlink:
-			if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
-				return err
-			}
-			os.Remove(dest)
-			// Non-fatal: symlinks may fail (e.g. dangling or cross-device)
-			_ = os.Symlink(hdr.Linkname, dest)
-
-		case tar.TypeLink:
-			linkTarget := filepath.Join(destDir, filepath.Clean(hdr.Linkname))
-			// Reject hard link targets that escape the rootfs
-			if !strings.HasPrefix(linkTarget+string(os.PathSeparator), destDir+string(os.PathSeparator)) {
-				continue
-			}
-			if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
-				return err
-			}
-			os.Remove(dest)
-			// Non-fatal: fall back to nothing if hard link fails
-			_ = os.Link(linkTarget, dest)
 		}
 	}
 	return nil
