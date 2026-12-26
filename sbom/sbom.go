@@ -105,7 +105,7 @@ func buildRevision(settings []debug.BuildSetting) string {
 }
 
 func GenerateCycloneDX(inv *inventory.Inventory, gen Generator) *cdx.BOM {
-	pkgs := uniqueByPURL(inv)
+	pkgs := append(uniqueByPURL(inv), inv.Programs...)
 
 	components := make([]cdx.Component, 0, len(pkgs))
 	for _, p := range pkgs {
@@ -157,6 +157,12 @@ func GenerateCycloneDX(inv *inventory.Inventory, gen Generator) *cdx.BOM {
 			props = append(props, cdx.Property{Name: "heretix:restart-needed-by", Value: strings.Join(p.RestartNeededBy, ",")})
 		}
 
+		// One property per account: a profile directory's name, used when the
+		// account is gone, can hold any separator.
+		for _, who := range p.InstalledFor {
+			props = append(props, cdx.Property{Name: "heretix:installed-for", Value: who})
+		}
+
 		var evidence *cdx.Evidence
 		if p.Location != "" {
 			evidence = &cdx.Evidence{
@@ -195,7 +201,7 @@ func GenerateCycloneDX(inv *inventory.Inventory, gen Generator) *cdx.BOM {
 		components = append(components, cdx.Component{
 			Supplier:   supplier,
 			BOMRef:     purl,
-			Type:       cdx.ComponentTypeLibrary,
+			Type:       componentType(p),
 			Name:       displayName,
 			Version:    p.Version,
 			PackageURL: purl,
@@ -290,6 +296,19 @@ func GenerateCycloneDX(inv *inventory.Inventory, gen Generator) *cdx.BOM {
 		bom.Compositions = &[]cdx.Composition{{Aggregate: cdx.CompositionAggregateUnknown, Dependencies: &unknownDeps}}
 	}
 	return bom
+}
+
+// purlEscape percent-encodes free text for a PURL. PathEscape keeps "+", which
+// some readers take for a space ("Visual C++"), and "@", which starts the version.
+func purlEscape(s string) string {
+	return strings.NewReplacer("+", "%2B", "@", "%40").Replace(url.PathEscape(s))
+}
+
+func componentType(p inventory.Package) cdx.ComponentType {
+	if p.Category == inventory.CategoryInstalledProgram {
+		return cdx.ComponentTypeApplication
+	}
+	return cdx.ComponentTypeLibrary
 }
 
 // dependencyGraphSources are the sources whose collectors always record each
@@ -397,6 +416,13 @@ func PackagePURL(p inventory.Package, osID string) string {
 		// as the distro descriptor osComponent writes, so typed that way the
 		// OS would never be checked.
 		return fmt.Sprintf("pkg:generic/microsoft/%s@%s", url.PathEscape(p.Name), p.Version)
+	case inventory.SourceInstalledProgram:
+		// The name and version are free text, and the version can be missing.
+		purl := "pkg:generic/" + purlEscape(p.Name)
+		if p.Version != "" {
+			purl += "@" + purlEscape(p.Version)
+		}
+		return purl
 	case "nodejs-install":
 		// A runtime outside any package manager (collector.RuntimesCollector).
 		// The component's name is the heretix-api catalog name ("Node.js").

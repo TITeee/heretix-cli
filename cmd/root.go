@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/checker"
+	"github.com/TITeee/heretix-cli/inventory"
 	"github.com/spf13/cobra"
 )
 
@@ -141,4 +142,17 @@ func isAuthError(errs []string) bool {
 		}
 	}
 	return false
+}
+
+// noteInstalledPrograms says that the programs of a Windows Server are in the
+// inventory but take no part in the check, so that no finding for one is not
+// read as "safe".
+func noteInstalledPrograms(inv *inventory.Inventory) {
+	switch n := len(inv.Programs); n {
+	case 0:
+	case 1:
+		fmt.Fprintln(os.Stderr, "1 installed program listed, not checked for vulnerabilities")
+	default:
+		fmt.Fprintf(os.Stderr, "%d installed programs listed, not checked for vulnerabilities\n", n)
+	}
 }

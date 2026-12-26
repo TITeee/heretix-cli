@@ -80,6 +80,10 @@ type Package struct {
 	// aside the findings of roles the server does not run. nil means unknown,
 	// as for every other package.
 	Features []string `json:"features,omitempty"`
+	// InstalledFor names whom an installed program (CategoryInstalledProgram)
+	// is registered for: "All users", or accounts ("DOMAIN\\user"). Empty for
+	// every other package.
+	InstalledFor []string `json:"installedFor,omitempty"`
 
 	// scopeRequired records, across a merge, that some copy came from a
 	// scopeDecidingSources source that placed it in production — so that
@@ -120,17 +124,30 @@ func scopeRequired(p Package) bool {
 // a vulnerability check. Set by collector.markOSManaged.
 const CategoryOSManaged = "os-managed"
 
+// CategoryInstalledProgram marks a program Windows lists as installed. It is
+// kept in Inventory.Programs, apart from the packages, and never checked. The
+// SBOM carries it as a component with this category and scope "excluded", so
+// that a reader that does not know the category leaves it unchecked too.
+const CategoryInstalledProgram = "installed-program"
+
+// SourceInstalledProgram is the Package.Source of such a program.
+const SourceInstalledProgram = "windows-uninstall"
+
 // BoolPtr returns a pointer to b, for use with Package.Direct.
 func BoolPtr(b bool) *bool { return &b }
 
 // Inventory is the top-level structure for the detection list JSON.
 type Inventory struct {
-	Version     string    `json:"version"`
-	Type        string    `json:"type,omitempty"`
-	Hostname    string    `json:"hostname"`
-	ScannedAt   string    `json:"scannedAt"`
-	OS          OSInfo    `json:"os"`
-	Packages    []Package `json:"packages"`
+	Version   string    `json:"version"`
+	Type      string    `json:"type,omitempty"`
+	Hostname  string    `json:"hostname"`
+	ScannedAt string    `json:"scannedAt"`
+	OS        OSInfo    `json:"os"`
+	Packages  []Package `json:"packages"`
+	// Programs are the programs Windows lists as installed
+	// (CategoryInstalledProgram): listed in the SBOM, never checked, and not
+	// among Packages, so nothing that counts or checks packages sees them.
+	Programs    []Package `json:"programs,omitempty"`
 	ImageDigest string    `json:"imageDigest,omitempty"` // set when Type == "docker_image"
 	// ImagePlatform is the platform of the image that was read ("linux/arm64"), set when
 	// Type == "docker_image" and the image says which it is for.

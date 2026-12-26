@@ -169,7 +169,7 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 	osInfo := detectOSInfo(scanPath)
 	inv := inventory.New(hostname, osInfo)
 
-	var allPkgs []inventory.Package
+	var allPkgs, programs []inventory.Package
 	collectorErrors := 0
 	activeCollectors := 0
 
@@ -198,7 +198,13 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 			collectorErrors++
 			continue
 		}
-		fmt.Fprintf(Progress, "  [%d/%d] %s: %d packages in %s\n", i+1, len(toRun), c.Name(), len(pkgs), elapsed)
+		pkgs, listed := splitPrograms(pkgs)
+		note := ""
+		if len(listed) > 0 {
+			note = fmt.Sprintf(" and %d installed programs", len(listed))
+		}
+		fmt.Fprintf(Progress, "  [%d/%d] %s: %d packages%s in %s\n", i+1, len(toRun), c.Name(), len(pkgs), note, elapsed)
+		programs = append(programs, listed...)
 		allPkgs = append(allPkgs, pkgs...)
 	}
 
@@ -232,6 +238,7 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 	}
 
 	inv.Packages = inventory.Deduplicate(allPkgs)
+	inv.Programs = programs
 	return inv, nil
 }
 

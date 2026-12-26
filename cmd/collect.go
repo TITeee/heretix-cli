@@ -97,7 +97,11 @@ func runCollect(cmd *cobra.Command, args []string) error {
 	fmt.Fprintf(os.Stderr, "Scanning packages (scan-path: %s)...\n", collectScanPath)
 	describeCollectors(collectOnly, collectSkip)
 
-	inv, err := collector.CollectAll(collectScanPath, skip, collectVerbose, false, nil)
+	_, intr, stop := interruptContext()
+	defer stop()
+	defer intr.onInterrupt(collector.CleanupTemporary)()
+	var inv *inventory.Inventory
+	intr.walk(func() { inv, err = collector.CollectAll(collectScanPath, skip, collectVerbose, false, nil) })
 	if err != nil {
 		return fmt.Errorf("collection failed: %w", err)
 	}
@@ -115,6 +119,7 @@ func runCollect(cmd *cobra.Command, args []string) error {
 	}
 
 	fmt.Fprintf(os.Stderr, "Collected %d packages -> %s\n", len(inv.Packages), out)
+	noteInstalledPrograms(inv)
 	return nil
 }
 

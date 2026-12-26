@@ -41,6 +41,8 @@ type windowsVersion struct {
 // OS build including the UBR ("10.0.20348.5761"). heretix-api matches it
 // against the build of the update that fixes each CVE. Each .NET Framework
 // release installed on the server is another package (dotnet_framework.go).
+// The programs Windows lists as installed come along, listed but never checked
+// (windows_programs.go).
 //
 // It describes the live host, so it only runs for a scan of the filesystem
 // root, like the global npm and pip fallbacks (see isFilesystemRoot).
@@ -53,11 +55,12 @@ type windowsHost struct {
 	dotNet    func() (dotNetFrameworkInstall, error)
 	exchange  func() (exchangeInstall, error)
 	sqlServer func() ([]sqlServerInstance, error)
+	programs  func() (entries []uninstallEntry, unreadProfiles []error, err error)
 }
 
 var liveWindowsHost = windowsHost{
 	version: readWindowsVersion, features: readWindowsFeatures, dotNet: readDotNetFramework,
-	exchange: readExchange, sqlServer: readSQLServer,
+	exchange: readExchange, sqlServer: readSQLServer, programs: readUninstallEntries,
 }
 
 func (c *WindowsCollector) Name() string { return "windows" }
@@ -90,7 +93,8 @@ func (h windowsHost) packages(verbose bool) ([]inventory.Package, error) {
 	if release := windowsServerReleases[v.Build]; release != "" {
 		pkgs = append(pkgs, h.dotNetPackages(release, verbose)...)
 	}
-	return append(pkgs, h.serverProducts(verbose)...), nil
+	pkgs = append(pkgs, h.serverProducts(verbose)...)
+	return append(pkgs, h.programList(verbose)...), nil
 }
 
 // osPackage is the OS package with the features installed on the server.

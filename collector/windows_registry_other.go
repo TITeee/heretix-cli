@@ -14,6 +14,13 @@ func readWindowsFeatures() ([]string, error) {
 	return nil, errors.New("not running on Windows")
 }
 
+func readUninstallEntries() ([]uninstallEntry, []error, error) {
+	return nil, nil, errors.New("not running on Windows")
+}
+
+// CleanupTemporary has nothing to delete off Windows.
+func CleanupTemporary() {}
+
 func readSQLServer() ([]sqlServerInstance, error) {
 	return nil, errors.New("not running on Windows")
 }

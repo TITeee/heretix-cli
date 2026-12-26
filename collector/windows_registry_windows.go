@@ -146,6 +146,72 @@ func readSQLServer() ([]sqlServerInstance, error) {
 	return instances, nil
 }
 
+// readUninstallEntries reads what installers registered: for all users, from
+// the 64-bit and the 32-bit view of the registry, and for each user with a
+// profile (windows_profiles_windows.go). unread names the profiles that could
+// not be read.
+func readUninstallEntries() (entries []uninstallEntry, unread []error, err error) {
+	const path = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`
+	var firstErr error
+	read := 0
+	for _, view := range []struct {
+		access uint32
+		shown  string
+	}{
+		{registry.WOW64_64KEY, `HKLM\` + path},
+		{registry.WOW64_32KEY, `HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`},
+	} {
+		more, err := readUninstallView(registry.LOCAL_MACHINE, path, view.access, view.shown)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		read++
+		for i := range more {
+			more[i].InstalledFor = allUsers
+		}
+		entries = append(entries, more...)
+	}
+	if read == 0 {
+		return nil, nil, firstErr
+	}
+	perUser, unread := readUserUninstallEntries()
+	return append(entries, perUser...), unread, nil
+}
+
+func readUninstallView(parent registry.Key, path string, access uint32, shown string) ([]uninstallEntry, error) {
+	root, err := registry.OpenKey(parent, path, registry.ENUMERATE_SUB_KEYS|access)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	names, err := root.ReadSubKeyNames(-1)
+	if err != nil {
+		return nil, err
+	}
+	var entries []uninstallEntry
+	for _, name := range names {
+		k, err := registry.OpenKey(root, name, registry.QUERY_VALUE|access)
+		if err != nil {
+			continue
+		}
+		e := uninstallEntry{Key: shown + `\` + name}
+		e.DisplayName, _, _ = k.GetStringValue("DisplayName")
+		e.DisplayVersion, _, _ = k.GetStringValue("DisplayVersion")
+		e.Publisher, _, _ = k.GetStringValue("Publisher")
+		e.ParentKeyName, _, _ = k.GetStringValue("ParentKeyName")
+		e.ReleaseType, _, _ = k.GetStringValue("ReleaseType")
+		if hidden, _, err := k.GetIntegerValue("SystemComponent"); err == nil {
+			e.SystemComponent = hidden == 1
+		}
+		k.Close()
+		entries = append(entries, e)
+	}
+	return entries, nil
+}
+
 // dllVersions reads the file version resource of each DLL directly in dir.
 // A file without one is skipped.
 func dllVersions(dir string) []fileVersion {

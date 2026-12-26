@@ -75,6 +75,7 @@ func runCheck(cmd *cobra.Command, args []string) error {
 	defer cancel()
 
 	fmt.Fprintf(os.Stderr, "Checking %d packages against %s...\n", len(inv.Packages), checkAPIURL)
+	noteInstalledPrograms(inv)
 
 	opts := checker.Options{
 		APIURL:      checkAPIURL,

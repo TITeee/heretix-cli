@@ -81,6 +81,8 @@ func FromCycloneDX(bom *cdx.BOM) *inventory.Inventory {
 					if prop.Value != "" {
 						p.Features = strings.Split(prop.Value, ",")
 					}
+				case "heretix:installed-for":
+					p.InstalledFor = append(p.InstalledFor, prop.Value)
 				case "heretix:in-use":
 					p.InUse = inventory.BoolPtr(prop.Value == "true")
 				case "heretix:needs-restart":
@@ -117,6 +119,13 @@ func FromCycloneDX(bom *cdx.BOM) *inventory.Inventory {
 			p.Location = (*c.Evidence.Occurrences)[0].Location
 		}
 
+		if p.Category == inventory.CategoryInstalledProgram {
+			if c.Supplier != nil {
+				p.Supplier = c.Supplier.Name
+			}
+			inv.Programs = append(inv.Programs, p)
+			continue
+		}
 		inv.Packages = append(inv.Packages, p)
 	}
 	return inv

@@ -146,6 +146,7 @@ func TestWindowsHostPackages(t *testing.T) {
 			sqlServer: func() ([]sqlServerInstance, error) {
 				return []sqlServerInstance{{Name: "MSSQLSERVER", PatchLevel: "16.0.4335.5"}}, nil
 			},
+			programs: func() ([]uninstallEntry, []error, error) { return nil, nil, nil },
 		}
 	}
 	server := func(name string, build uint64, hasUBR bool) windowsVersion {

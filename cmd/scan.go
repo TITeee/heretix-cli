@@ -109,6 +109,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 	if scanImage != "" {
 		inv, localFindings, err = collectFromImages(ctx, intr, skip)
 	} else {
+		defer intr.onInterrupt(collector.CleanupTemporary)()
 		intr.walk(func() {
 			inv, err = collectFromFilesystem(skip)
 			if err == nil && scanLocalChecks && !scanSkipLocal {
@@ -121,6 +122,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 	}
 
 	fmt.Fprintf(os.Stderr, "Collected %d packages\n", len(inv.Packages))
+	noteInstalledPrograms(inv)
 	fmt.Fprintf(os.Stderr, "Checking against %s...\n", scanAPIURL)
 
 	opts := checker.Options{
