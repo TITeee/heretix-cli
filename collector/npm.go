@@ -669,6 +669,7 @@ func npmGlobalFallback(verbose bool) ([]inventory.Package, error) {
 	}
 
 	cmd := exec.Command("npm", "list", "-g", "--json", "--depth=0")
+	cmd.Dir = noProjectDir()
 	out, err := cmd.Output()
 	if err != nil {
 		// npm list returns exit code 1 if there are peer dep issues, but still outputs JSON
@@ -689,7 +690,9 @@ func npmGlobalFallback(verbose bool) ([]inventory.Package, error) {
 	// Best-effort: license lookup requires the global node_modules root, which
 	// "npm list" doesn't report. A failure here just means License stays empty.
 	globalRoot := ""
-	if out, err := exec.Command("npm", "root", "-g").Output(); err == nil {
+	rootCmd := exec.Command("npm", "root", "-g")
+	rootCmd.Dir = noProjectDir()
+	if out, err := rootCmd.Output(); err == nil {
 		globalRoot = strings.TrimSpace(string(out))
 	}
 
@@ -722,6 +725,7 @@ func pnpmGlobalFallback(verbose bool) ([]inventory.Package, error) {
 	}
 
 	cmd := exec.Command("pnpm", "list", "-g", "--json")
+	cmd.Dir = noProjectDir()
 	out, err := cmd.Output()
 	if err != nil {
 		if out == nil {
@@ -742,7 +746,9 @@ func pnpmGlobalFallback(verbose bool) ([]inventory.Package, error) {
 	// Best-effort: license lookup requires the global node_modules root, which
 	// "pnpm list" doesn't report. A failure here just means License stays empty.
 	globalRoot := ""
-	if out, err := exec.Command("pnpm", "root", "-g").Output(); err == nil {
+	rootCmd := exec.Command("pnpm", "root", "-g")
+	rootCmd.Dir = noProjectDir()
+	if out, err := rootCmd.Output(); err == nil {
 		globalRoot = strings.TrimSpace(string(out))
 	}
 

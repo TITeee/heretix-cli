@@ -11,15 +11,15 @@ How `collect` finds packages in each ecosystem, and how it tags packages that ar
 | Alpine (APK) | Parses `/lib/apk/db/installed` directly | Linux only (any OS for `--image` scans) |
 | PyPI | `site-packages`/`dist-packages` (`*.dist-info/METADATA`) as the primary source, plus `requirements.txt`, `Pipfile.lock`, `poetry.lock`, `uv.lock` / fallback: `pip list`* | Linux / Windows |
 | npm / yarn / pnpm | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` / fallback: `npm list -g`, `pnpm list -g`* | Linux / Windows |
-| Go (go modules) | `go.mod`, resolved with `go list -m all` and `go mod graph` when the `go` command is in PATH‡ | Linux / Windows |
+| Go (go modules) | `go.mod`; with `--build-tools`, resolved with `go list -m all` and `go mod graph`‡ | Linux / Windows |
 | Go (binaries) | Modules statically linked into a compiled binary (e.g. a base image's bundled tools), read from the binary's embedded build info — same data as `go version -m`† | Image scans only |
 | Composer (PHP) | `composer.lock` | Linux / Windows |
 | Cargo (Rust) | `Cargo.lock`, registry crates only | Linux / Windows |
-| Bundler (Ruby) | `Gemfile.lock`, gems from rubygems.org only | Linux / Windows |
+| Bundler (Ruby) | `Gemfile.lock`, gems from rubygems.org only‡ | Linux / Windows |
 | NuGet (.NET) | `*.deps.json` of every built or published application and of the shared frameworks (the .NET runtime itself, as `Microsoft.NETCore.App.Runtime.<rid>`), and `packages.lock.json` — see [NuGet](#nuget-net) | Linux / Windows |
 | WordPress | Core, plugins and themes of every site under the scan path: `wp-includes/version.php` and the headers of `wp-content/plugins` and `wp-content/themes` — see [WordPress](#wordpress) | Linux / Windows |
 | Runtimes outside a package manager | Node.js, Python and Java unpacked or built from source (the official `node`, `python` and `eclipse-temurin` images, nvm, pyenv), read from files the install writes — see [Runtimes](#runtimes-outside-a-package-manager) | Linux / Windows (Java) |
-| Maven (Java) | `pom.xml` / fallback: `mvn dependency:tree` | Linux / Windows |
+| Maven (Java) | `pom.xml`; with `--build-tools`, resolved with `mvn dependency:tree`‡ | Linux / Windows |
 | Gradle (Java/Kotlin) | `gradle.lockfile` / `build.gradle` / `build.gradle.kts` | Linux / Windows |
 | Java artifacts | `*.jar`, `*.war`, `*.ear` — reads `META-INF/maven/*/pom.properties`, recurses into `WEB-INF/lib` and `BOOT-INF/lib` | Linux / Windows |
 | Windows Server | The registry: release, installation type and OS build including the UBR, the .NET Framework releases installed with the highest file version of each runtime, Exchange Server with its build, and SQL Server instances with their builds — see [Windows Server](#windows-server)* | Windows only |
@@ -28,7 +28,11 @@ How `collect` finds packages in each ecosystem, and how it tags packages that ar
 
 † Only runs for `--image`/`--dockerfile` scans, walking every regular file under the extracted rootfs and attempting to parse it as a Go binary. Skipped for host scans, where opening every executable on the live filesystem would be far noisier and slower than auditing one image layer.
 
-‡ Without the `go` command, `go.mod` is parsed directly: you get the modules it declares and whether each is direct, but no transitive dependencies or dependency relationships, so a dependency graph built from the SBOM comes out empty. `collect` warns when it finds a `go.mod` but no `go` command.
+‡ Some of what a project depends on is only known to its own build tool, and running that tool can run code from the scanned directory: a `Gemfile` is a Ruby program, and a Maven project can load extensions. So `collect` and `scan` only read files, unless `--build-tools` is given. Use it only on code you trust. It is not available for images. Without it, `collect` warns when it matters:
+
+- **Go**: you get the modules `go.mod` declares and whether each is direct, but no dependency relationships, so a dependency graph built from the SBOM comes out empty. A `go.mod` written for Go 1.16 or older also lacks its indirect modules.
+- **Maven**: you get the dependencies written in `pom.xml` with a version. Those they bring in, and those whose version comes from a parent or a BOM, are missing.
+- **Bundler**: gems of groups left out at install time (`BUNDLE_WITHOUT`) are reported like any other gem.
 
 Every collector skips directories named `testdata` below the scan path: they hold test fixtures (the Go toolchain never builds them, and the local security checks skip them too), so a manifest there is not a real dependency. A `testdata` directory given as `--scan-path` itself is still scanned.
 

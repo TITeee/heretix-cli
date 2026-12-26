@@ -281,6 +281,8 @@ DEPENDENCIES
 		t.Fatal(err)
 	}
 	t.Setenv("BUNDLE_WITHOUT", "test")
+	BuildTools = true
+	t.Cleanup(func() { BuildTools = false })
 
 	pkgs, err := parseGemfileLockFile(lockPath, false, filepath.Dir(lockPath), false)
 	if err != nil {

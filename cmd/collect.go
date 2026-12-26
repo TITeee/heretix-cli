@@ -47,6 +47,7 @@ var (
 	collectLifecycle  string
 	collectAuthor     string
 	collectRuntime    string
+	collectBuildTools bool
 )
 
 func init() {
@@ -63,6 +64,7 @@ func init() {
 	collectCmd.Flags().StringVar(&collectName, "name", "", "Override hostname in output (useful to distinguish multiple projects on the same host)")
 	collectCmd.Flags().StringVar(&collectLifecycle, "lifecycle", "", "Lifecycle phase recorded in the SBOM: operations, pre-build, build, post-build, design or discovery (default: operations for a filesystem root, pre-build for a directory, post-build for an image)")
 	collectCmd.Flags().StringVar(&collectAuthor, "author", "", "Organization responsible for the SBOM, recorded as metadata.authors (default: none, since heretix-cli cannot know it)")
+	collectCmd.Flags().BoolVar(&collectBuildTools, "build-tools", false, buildToolsFlagHelp)
 	collectCmd.Flags().StringVar(&collectRuntime, "process-info", "on", runtimeFlagHelp)
 	collectCmd.Flags().StringVar(&collectRuntime, "runtime", "on", runtimeFlagHelp)
 	_ = collectCmd.Flags().MarkDeprecated("runtime", runtimeDeprecation)
@@ -87,6 +89,9 @@ func runCollect(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("--lifecycle %q: use one of %s", collectLifecycle, strings.Join(lifecyclePhases, ", "))
 	}
 	if err := validRuntimeMode(collectRuntime); err != nil {
+		return err
+	}
+	if err := useBuildTools(collectBuildTools, collectImage != "" || collectDockerfile != ""); err != nil {
 		return err
 	}
 

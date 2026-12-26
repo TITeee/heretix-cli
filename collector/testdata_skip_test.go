@@ -86,10 +86,9 @@ func TestPyPICollect_SkipsTestdataUnlessItIsTheScanRoot(t *testing.T) {
 	}
 }
 
-// TestGoCollect_WarnsWhenGoIsMissing guards the warning that replaced a
-// --verbose-only log line: without the go command, go.mod is parsed directly
-// and the SBOM silently loses every Go dependency edge.
-func TestGoCollect_WarnsWhenGoIsMissing(t *testing.T) {
+// TestGoCollect_WarnsWhenGoDidNotRun guards the warning about a go.mod that is
+// parsed directly: the SBOM then loses every Go dependency edge.
+func TestGoCollect_WarnsWhenGoDidNotRun(t *testing.T) {
 	root := t.TempDir()
 	goMod := "module example.com/app\n\ngo 1.21\n\nrequire github.com/direct/pkg v1.0.0\n"
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(goMod), 0o600); err != nil {
@@ -97,20 +96,33 @@ func TestGoCollect_WarnsWhenGoIsMissing(t *testing.T) {
 	}
 	t.Setenv("PATH", "")
 
-	var logs bytes.Buffer
-	prevOut, prevFlags := log.Writer(), log.Flags()
-	log.SetOutput(&logs)
-	log.SetFlags(0)
-	t.Cleanup(func() { log.SetOutput(prevOut); log.SetFlags(prevFlags) })
+	for _, tt := range []struct {
+		name              string
+		buildTools, image bool
+		want, not         string
+	}{
+		{"by default", false, false, "add --build-tools", "not in PATH"},
+		{"with the flag, go missing", true, false, "the go command is not in PATH", "add --build-tools"},
+		{"an image", false, true, "without running go", "--build-tools"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			BuildTools = tt.buildTools
+			var logs bytes.Buffer
+			prevOut, prevFlags := log.Writer(), log.Flags()
+			log.SetOutput(&logs)
+			log.SetFlags(0)
+			t.Cleanup(func() { BuildTools = false; log.SetOutput(prevOut); log.SetFlags(prevFlags) })
 
-	pkgs, err := (&GoCollector{}).Collect(root, false, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pkgs) != 1 {
-		t.Errorf("collected %d packages from go.mod, want 1", len(pkgs))
-	}
-	if !strings.Contains(logs.String(), "the go command is not in PATH") {
-		t.Errorf("no warning about the missing go command; log output:\n%s", logs.String())
+			pkgs, err := (&GoCollector{}).Collect(root, false, tt.image)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(pkgs) != 1 {
+				t.Errorf("collected %d packages from go.mod, want 1", len(pkgs))
+			}
+			if out := logs.String(); !strings.Contains(out, tt.want) || strings.Contains(out, tt.not) {
+				t.Errorf("want %q and not %q in:\n%s", tt.want, tt.not, out)
+			}
+		})
 	}
 }

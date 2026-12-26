@@ -252,7 +252,7 @@ func bundleWithoutGroups(lockDir, scanPath string, isContainer bool) []string {
 	if v := os.Getenv("BUNDLE_APP_CONFIG"); v != "" {
 		configDir = v
 		if isContainer {
-			configDir = filepath.Join(scanPath, configDir)
+			configDir = filepath.Join(scanPath, filepath.Join(string(filepath.Separator), configDir))
 		}
 	}
 
@@ -278,10 +278,8 @@ func bundleWithoutGroups(lockDir, scanPath string, isContainer bool) []string {
 // dependencies' declared Bundler groups, by having Ruby's own Bundler
 // library evaluate the Gemfile DSL (Bundler::Dsl#eval_gemfile) -- the only
 // way to resolve `group`/`platforms`/conditionals correctly, the same
-// reason gradle.go runs `gradle dependencies` and maven.go runs `mvn
-// dependency:tree` against those build tools' own DSLs rather than
-// re-implementing them. This does not install, resolve or fetch anything;
-// it only parses the Gemfile and records each `gem` call's declared groups.
+// reason maven.go runs `mvn dependency:tree`. A Gemfile is a Ruby program, and
+// this runs it: only with --build-tools. Nothing is installed or fetched.
 // Returns ok=false when ruby isn't available, the bundler library can't be
 // loaded, or the Gemfile is missing or fails to evaluate, so callers fall
 // back to reporting no scope information rather than a wrong one.
@@ -339,6 +337,11 @@ func gemKey(name, version string) string { return name + "@" + version }
 func markBundlerDevOnlyScope(pkgs []inventory.Package, specs []gemSpec, directDeps []string, lockDir, scanPath string, isContainer bool) {
 	without := bundleWithoutGroups(lockDir, scanPath, isContainer)
 	if len(without) == 0 {
+		return
+	}
+	if !mayRunBuildTools(isContainer) {
+		log.Printf("Warning: %s was installed without the groups %s. Which gems those are is only known by running its Gemfile, "+
+			"so they are reported as if they were installed.%s", filepath.Join(lockDir, "Gemfile.lock"), strings.Join(without, ", "), buildToolsHint(isContainer))
 		return
 	}
 	groups, ok := rubyDependencyGroups(lockDir)

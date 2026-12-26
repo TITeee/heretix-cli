@@ -44,6 +44,7 @@ heretix-cli collect --image myapp:latest --dockerfile ./Dockerfile --output full
 | `--only` | (none) | Collect only these sources (e.g. `--only windows`, or `--only pypi,npm`); every other source is skipped. Cannot be combined with `--skip` (exit code 2). A name that is not a source is an error. A source that does not run on this system (`windows` on Linux, `rpm` on a Windows host) collects nothing, with a warning |
 | `--lifecycle` | inferred | Lifecycle phase recorded in the SBOM (`metadata.lifecycles`): `operations`, `pre-build`, `build`, `post-build`, `design` or `discovery`. Defaults to `operations` for a filesystem root, `pre-build` for any other directory, `post-build` for an image. Set it when the default is wrong, e.g. `operations` for a deployed application directory |
 | `--author` | (none) | Organization responsible for the SBOM, recorded as `metadata.authors`. heretix-cli cannot know it, so none is written unless given |
+| `--build-tools` | `false` | Run `go`, `mvn` and `ruby` in the scanned directories for complete dependencies. This can run code from those directories, so use it only on code you trust ([details](package-detection.md)). Cannot be combined with `--image` or `--dockerfile` (exit code 2) |
 | `--process-info` | `on` | Read `/proc` for what the running processes do with the OS packages: which are loaded (`heretix:in-use`), by which services (`heretix:used-by`), and which run a file that has since been replaced (`heretix:needs-restart`) in which services (`heretix:restart-needed-by`). A host scan needs root for this and stops with an error without it; `off` leaves the facts out. An image or a directory has no processes and is never read. See [Runtime facts](sbom.md#runtime-facts). Formerly `--runtime`, still accepted with a warning |
 | `--verbose` | `false` | Enable verbose logging |
 | `--image` | (none) | Docker image reference to scan (e.g. `nginx:latest`) |
@@ -129,6 +130,7 @@ This command takes `collect`'s `--scan-path`, `--skip`, `--only` and `--verbose`
 | `--skip-local` | `false` | Deprecated and no longer needed: the checks run only with `--local-checks`. Still accepted, with a warning |
 | `--check-registry` | `false` | With `--local-checks`, query npmjs.org to classify unknown npm scopes (requires network); without it, the run stops with an error |
 | `--runtime-only` | `false` | Report only runtime packages (see [Non-runtime packages](package-detection.md#non-runtime-packages)) |
+| `--build-tools` | `false` | As for `collect`: run `go`, `mvn` and `ruby` in the scanned directories. Only for code you trust; not for images |
 | `--process-info` | `on` | As for `collect`: read `/proc` for the in-use, used-by, needs-restart and restart-needed-by facts of a host scan, which needs root; `off` leaves them out |
 
 ## Upload to heretix-management (`upload`)

@@ -27,8 +27,8 @@ func (c *GoCollector) Name() string { return "go" }
 
 func (c *GoCollector) Collect(scanPath string, verbose bool, isContainer bool) ([]inventory.Package, error) {
 	var pkgs []inventory.Package
-	found := false
 	goModCount := 0
+	resolved := true // every go.mod was resolved by the go command
 
 	err := filepath.WalkDir(scanPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -45,7 +45,8 @@ func (c *GoCollector) Collect(scanPath string, verbose bool, isContainer bool) (
 		}
 		goModCount++
 
-		p, err := goModulePackages(path, verbose)
+		p, byGo, err := goModulePackages(path, verbose, mayRunBuildTools(isContainer))
+		resolved = resolved && byGo
 		if err != nil {
 			if verbose {
 				log.Printf("[go] error collecting %s: %v", path, err)
@@ -53,25 +54,29 @@ func (c *GoCollector) Collect(scanPath string, verbose bool, isContainer bool) (
 			return nil
 		}
 		pkgs = append(pkgs, p...)
-		found = true
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("walk %s: %w", scanPath, err)
 	}
 
-	// Without the go command, goModulePackages falls back to parsing go.mod,
-	// which yields only the modules it declares: no dependency edges, so a
-	// dependency graph built from this SBOM comes out empty. That is too big
-	// a difference to report only under --verbose.
-	if goModCount > 0 {
-		if _, err := exec.LookPath("go"); err != nil {
-			log.Printf("Warning: found %d go.mod file(s) but the go command is not in PATH, so Go modules come from go.mod alone: "+
-				"dependency relationships (the SBOM's dependency graph) are missing. Add Go to PATH for complete results.", goModCount)
+	// go.mod alone declares the modules, not how they depend on each other, so a
+	// dependency graph built from this SBOM comes out empty. That is too big a
+	// difference to report only under --verbose.
+	if goModCount > 0 && !resolved {
+		reason, hint := "", buildToolsHint(isContainer)
+		if mayRunBuildTools(isContainer) {
+			if _, err := exec.LookPath("go"); err != nil {
+				reason, hint = " (the go command is not in PATH)", " Add Go to PATH for complete results."
+			} else {
+				reason, hint = " (the go command failed for some of them)", " See --verbose."
+			}
 		}
+		log.Printf("Warning: found %d go.mod file(s), read without running go%s: dependency relationships are missing, "+
+			"and so are the indirect modules of a go.mod written for Go 1.16 or older.%s", goModCount, reason, hint)
 	}
 
-	if !found {
+	if goModCount == 0 && mayRunBuildTools(isContainer) {
 		p, err := goListAllInDir(scanPath, verbose)
 		if err != nil {
 			if verbose {
@@ -91,20 +96,25 @@ func (c *GoCollector) Collect(scanPath string, verbose bool, isContainer bool) (
 }
 
 // goModulePackages returns all modules in the dependency graph for the module
-// rooted at goModPath. It prefers "go list -m -json all" (run in the module
+// rooted at goModPath. With runGo it prefers "go list -m -json all" (run in the module
 // directory) because that includes every transitive dependency — the same set
 // that govulncheck / Dependabot use. Falls back to parsing go.mod directly
-// when the go binary is unavailable or the command fails.
-func goModulePackages(goModPath string, verbose bool) ([]inventory.Package, error) {
-	dir := filepath.Dir(goModPath)
-	pkgs, err := goListAllInDir(dir, verbose)
-	if err == nil && len(pkgs) > 0 {
-		return pkgs, nil
+// when the go binary is unavailable or the command fails. byGo says which it was.
+func goModulePackages(goModPath string, verbose, runGo bool) (pkgs []inventory.Package, byGo bool, err error) {
+	if runGo {
+		dir := filepath.Dir(goModPath)
+		pkgs, err := goListAllInDir(dir, verbose)
+		if err == nil {
+			if len(pkgs) > 0 {
+				return pkgs, true, nil
+			}
+			byGo = true // no dependencies, or none go.mod declares: the parse below agrees
+		} else if verbose {
+			log.Printf("[go] go list failed for %s, falling back to go.mod parse: %v", dir, err)
+		}
 	}
-	if verbose && err != nil {
-		log.Printf("[go] go list failed for %s, falling back to go.mod parse: %v", dir, err)
-	}
-	return parseGoMod(goModPath, verbose)
+	pkgs, err = parseGoMod(goModPath, verbose)
+	return pkgs, byGo, err
 }
 
 // goListAllInDir runs "go list -m -json all" in dir and returns all modules
@@ -417,17 +427,42 @@ func parseRequireLine(line, location string, isIndirect bool) *inventory.Package
 // file, tried in this order.
 var goLicenseFileNames = []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING", "COPYING.md"}
 
-// goModCache returns the module download cache directory via "go env GOMODCACHE".
-// Returns "" if the go binary is unavailable or the command fails.
+// goModCache returns the module download cache directory, as "go env GOMODCACHE" would:
+// from the environment, then from what "go env -w" saved, then the default. It is worked
+// out here because go itself reads the go.mod of the directory it is started in, and can
+// download and run another Go version for it.
 func goModCache() string {
-	if _, err := exec.LookPath("go"); err != nil {
-		return ""
+	saved := map[string]string{}
+	if dir, err := os.UserConfigDir(); err == nil {
+		if data, err := os.ReadFile(filepath.Join(dir, "go", "env")); err == nil {
+			for _, line := range strings.Split(string(data), "\n") {
+				if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+					saved[k] = v
+				}
+			}
+		}
 	}
-	out, err := exec.Command("go", "env", "GOMODCACHE").Output()
-	if err != nil {
-		return ""
+	setting := func(key string) string {
+		if v := os.Getenv(key); v != "" {
+			return v
+		}
+		return saved[key]
 	}
-	return strings.TrimSpace(string(out))
+	if v := setting("GOMODCACHE"); v != "" {
+		return v
+	}
+	gopath := ""
+	if list := filepath.SplitList(setting("GOPATH")); len(list) > 0 {
+		gopath = list[0]
+	}
+	if gopath == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		gopath = filepath.Join(home, "go")
+	}
+	return filepath.Join(gopath, "pkg", "mod")
 }
 
 // escapeGoModulePath applies Go's module cache escaping: each uppercase letter is

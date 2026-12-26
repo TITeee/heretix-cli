@@ -20,6 +20,7 @@ func (c *MavenCollector) Name() string { return "maven" }
 
 func (c *MavenCollector) Collect(scanPath string, verbose bool, isContainer bool) ([]inventory.Package, error) {
 	var pkgs []inventory.Package
+	pomCount, unresolved := 0, 0
 
 	err := filepath.WalkDir(scanPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -35,7 +36,11 @@ func (c *MavenCollector) Collect(scanPath string, verbose bool, isContainer bool
 			return nil
 		}
 
-		p, err := parseMavenProject(path, verbose)
+		pomCount++
+		p, byMaven, err := parseMavenProject(path, verbose, mayRunBuildTools(isContainer))
+		if !byMaven {
+			unresolved++
+		}
 		if err != nil {
 			if verbose {
 				log.Printf("[maven] error parsing %s: %v", path, err)
@@ -49,26 +54,35 @@ func (c *MavenCollector) Collect(scanPath string, verbose bool, isContainer bool
 		return nil, fmt.Errorf("walk %s: %w", scanPath, err)
 	}
 
+	if unresolved > 0 {
+		hint := buildToolsHint(isContainer)
+		if mayRunBuildTools(isContainer) {
+			hint = " mvn is not in PATH, failed or found nothing for them: see --verbose."
+		}
+		log.Printf("Warning: %d of %d pom.xml file(s) read without running Maven: only the dependencies written there with a version "+
+			"are listed, not the ones they bring in, so vulnerabilities in those are not found.%s", unresolved, pomCount, hint)
+	}
+
 	if verbose {
 		log.Printf("[maven] collected %d packages", len(pkgs))
 	}
 	return pkgs, nil
 }
 
-// parseMavenProject attempts to extract dependencies from a pom.xml via command,
-// falling back to direct XML parsing if the command fails.
-func parseMavenProject(pomPath string, verbose bool) ([]inventory.Package, error) {
-	// Try Primary: mvn dependency:tree first
-	pkgs, err := mavenDependencyTree(pomPath, verbose)
-	if err == nil && len(pkgs) > 0 {
-		return pkgs, nil
+// parseMavenProject extracts the dependencies of a pom.xml: with runMaven by asking
+// mvn, and by reading the XML otherwise or when mvn fails. byMaven says which it was.
+func parseMavenProject(pomPath string, verbose, runMaven bool) (pkgs []inventory.Package, byMaven bool, err error) {
+	if runMaven {
+		pkgs, err := mavenDependencyTree(pomPath, verbose)
+		if err == nil && len(pkgs) > 0 {
+			return pkgs, true, nil
+		}
+		if verbose && err != nil {
+			log.Printf("[maven] mvn dependency:tree failed for %s, falling back to pom.xml parsing: %v", pomPath, err)
+		}
 	}
-	if verbose && err != nil {
-		log.Printf("[maven] mvn dependency:tree failed for %s, falling back to pom.xml parsing: %v", pomPath, err)
-	}
-
-	// Fallback: Direct pom.xml parsing
-	return parsePomXml(pomPath, verbose)
+	pkgs, err = parsePomXml(pomPath, verbose)
+	return pkgs, false, err
 }
 
 // mavenDependencyTree runs "mvn dependency:tree" in the pom.xml directory

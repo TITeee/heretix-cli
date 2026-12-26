@@ -42,6 +42,7 @@ var (
 	scanCheckRegistry bool
 	scanRuntimeOnly   bool
 	scanRuntime       string
+	scanBuildTools    bool
 )
 
 func init() {
@@ -67,6 +68,7 @@ func init() {
 	scanCmd.Flags().StringVar(&scanDockerfile, "dockerfile", "", "Dockerfile path: also scan the base image from its FROM instruction")
 	scanCmd.Flags().BoolVar(&scanCheckRegistry, "check-registry", false, "With --local-checks, query npmjs.org to classify unknown scopes (requires network)")
 	scanCmd.Flags().BoolVar(&scanRuntimeOnly, "runtime-only", false, "Report only runtime packages (hide kernel headers and build toolchain findings)")
+	scanCmd.Flags().BoolVar(&scanBuildTools, "build-tools", false, buildToolsFlagHelp)
 	scanCmd.Flags().StringVar(&scanRuntime, "process-info", "on", runtimeFlagHelp)
 	scanCmd.Flags().StringVar(&scanRuntime, "runtime", "on", runtimeFlagHelp)
 	_ = scanCmd.Flags().MarkDeprecated("runtime", runtimeDeprecation)
@@ -100,6 +102,9 @@ func runScan(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if err := validRuntimeMode(scanRuntime); err != nil {
+		return err
+	}
+	if err := useBuildTools(scanBuildTools, scanImage != "" || scanDockerfile != ""); err != nil {
 		return err
 	}
 	if scanCheckRegistry && !scanLocalChecks {

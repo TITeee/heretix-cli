@@ -537,6 +537,7 @@ func pipListFallback(verbose bool) ([]inventory.Package, error) {
 	}
 
 	cmd := exec.Command(pipCmd, "list", "--format", "json")
+	cmd.Dir = noProjectDir()
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("%s list failed: %w", pipCmd, err)

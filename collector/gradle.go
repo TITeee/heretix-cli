@@ -2,12 +2,10 @@ package collector
 
 import (
 	"bufio"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -228,99 +226,6 @@ func parseGradleDependencies(content string, path string, verbose bool) ([]inven
 	if verbose {
 		log.Printf("[gradle] build.gradle parsing extracted %d packages from %s", len(pkgs), path)
 	}
-	return pkgs, nil
-}
-
-// gradleDependenciesJSON executes "gradle dependencies --format=json" (Gradle 7.1+).
-// Secondary source when gradle.lockfile is unavailable.
-// Returns error if Gradle is not available or command fails.
-func gradleDependenciesJSON(buildDir string, verbose bool) ([]inventory.Package, error) {
-	if _, err := exec.LookPath("gradle"); err != nil {
-		return nil, fmt.Errorf("gradle not found in PATH")
-	}
-
-	cmd := exec.Command("gradle", "dependencies", "--format=json", "-q", "--no-header", "--configuration", "compileClasspath")
-	cmd.Dir = buildDir
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("gradle dependencies failed: %w", err)
-	}
-
-	type GradleDep struct {
-		Name     string      `json:"name"`
-		Children []GradleDep `json:"children,omitempty"`
-	}
-
-	type GradleConfig struct {
-		Name         string      `json:"name"`
-		Dependencies []GradleDep `json:"dependencies"`
-	}
-
-	type GradleOutput struct {
-		Configurations []GradleConfig `json:"configurations"`
-	}
-
-	var result GradleOutput
-	if err := json.Unmarshal(out, &result); err != nil {
-		return nil, fmt.Errorf("parse gradle json: %w", err)
-	}
-
-	var pkgs []inventory.Package
-	visited := make(map[string]bool)
-
-	var walkDeps func(dep GradleDep, isDirect bool, path string)
-	walkDeps = func(dep GradleDep, isDirect bool, buildPath string) {
-		name := dep.Name
-		if name == "" {
-			return
-		}
-
-		// Parse: groupId:artifactId:version
-		parts := strings.Split(name, ":")
-		if len(parts) < 3 {
-			return
-		}
-
-		groupID := parts[0]
-		artifactID := parts[1]
-		version := parts[2]
-
-		// Skip test scope
-		if strings.Contains(version, "test") {
-			return
-		}
-
-		key := groupID + ":" + artifactID + ":" + version
-		if visited[key] {
-			return
-		}
-		visited[key] = true
-
-		fullName := groupID + ":" + artifactID
-		pkgs = append(pkgs, inventory.Package{
-			Name:       fullName,
-			Version:    version,
-			RawVersion: version,
-			Ecosystem:  "Maven",
-			Source:     "build.gradle",
-			Location:   buildPath,
-			Direct:     inventory.BoolPtr(isDirect),
-			Deps:       []string{},
-		})
-
-		// Recursively process child dependencies
-		for _, child := range dep.Children {
-			walkDeps(child, false, buildPath)
-		}
-	}
-
-	buildPath := filepath.Join(buildDir, "build.gradle")
-	for _, config := range result.Configurations {
-		for _, dep := range config.Dependencies {
-			walkDeps(dep, true, buildPath)
-		}
-	}
-
 	return pkgs, nil
 }
 
