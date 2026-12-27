@@ -84,9 +84,7 @@ func runUpload(cmd *cobra.Command, args []string) {
 		fail("cannot upload %s: %v", path, err)
 	}
 
-	if u, _ := url.Parse(baseURL); u != nil && u.Scheme == "http" && !isLoopback(u.Hostname()) {
-		fmt.Fprintln(os.Stderr, "Warning: sending the access token over plain HTTP; use https:// outside a trusted network.")
-	}
+	warnPlainHTTP(baseURL, "access token")
 	target := "the SBOM's own hostname"
 	if uploadHostname != "" {
 		target = "hostname " + uploadHostname
@@ -165,6 +163,13 @@ func uploadHint(err error) string {
 		return "\n  Too many failed token attempts from this address; wait before retrying"
 	}
 	return ""
+}
+
+// warnPlainHTTP says that secret goes to baseURL unencrypted, when it does and leaves this machine.
+func warnPlainHTTP(baseURL, secret string) {
+	if u, _ := url.Parse(baseURL); u != nil && u.Scheme == "http" && !isLoopback(u.Hostname()) {
+		fmt.Fprintf(os.Stderr, "Warning: sending the %s over plain HTTP; use https:// outside a trusted network.\n", secret)
+	}
 }
 
 func isLoopback(host string) bool {

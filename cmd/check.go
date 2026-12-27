@@ -71,6 +71,7 @@ func runCheck(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("invalid timeout %q: %w", checkTimeout, err)
 	}
 
+	warnPlainHTTP(checkAPIURL, "API key")
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -149,9 +148,7 @@ func runRemediate(cmd *cobra.Command, args []string) {
 			fail("cannot read this host's name: %v", err)
 		}
 	}
-	if u, _ := url.Parse(baseURL); u != nil && u.Scheme == "http" && !isLoopback(u.Hostname()) {
-		fmt.Fprintln(os.Stderr, "Warning: sending the access token over plain HTTP; use https:// outside a trusted network.")
-	}
+	warnPlainHTTP(baseURL, "access token")
 	interactive := stdinIsTerminal()
 	if remediateApply && !remediateYes && !interactive {
 		fail("--apply needs --yes when there is no terminal to ask on")

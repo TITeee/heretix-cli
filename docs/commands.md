@@ -67,7 +67,7 @@ heretix-cli check sbom.json --format json > results.json
 
 | Flag | Default | Description |
 |---|---|---|
-| `--api-url` | `http://localhost:5000` | heretix-api URL |
+| `--api-url` | `http://localhost:5000` | heretix-api URL. Its own address: a redirect is not followed, so that the key goes to no other server |
 | `--api-key` | (none) | **Required.** heretix-api key; `HERETIX_API_KEY` is used when the flag is omitted. With neither set, `check`/`scan` stop with exit code 2 before doing any work, since heretix-api rejects every request without a key |
 | `--format` | `table` | Output format: `table` / `json` |
 | `--severity` | `0.0` | Minimum CVSS score threshold. A vulnerability with a severity rating but no CVSS score is kept if its rating could reach the threshold (CRITICAL up to 10.0, HIGH up to 8.9, MEDIUM up to 6.9, LOW up to 3.9) |
@@ -156,7 +156,7 @@ It needs an access token with the `import` scope, created by an admin in heretix
 | `--dry-run` | `false` | Import nothing; show whether the upload would create a new asset or update an existing one, and how many packages it would add, remove and upgrade. Use it to check `--name`/`--hostname` before wiring up a CI job |
 | `--timeout` | `5m` | Request timeout |
 
-The URL, the token and the file (it must be a CycloneDX SBOM) are checked before anything is sent; a missing or invalid one stops `upload` with exit code 2. So does a failed upload, with a hint for the usual causes: an invalid, expired or revoked token (401), a token without the `import` scope (403), a URL that isn't heretix-management's (a redirect to its login page, or 404 from heretix-api), and too many failed token attempts (429). Over plain `http://` to anything but localhost, `upload` warns that the token travels unencrypted.
+The URL, the token and the file (it must be a CycloneDX SBOM) are checked before anything is sent; a missing or invalid one stops `upload` with exit code 2. So does a failed upload, with a hint for the usual causes: an invalid, expired or revoked token (401), a token without the `import` scope (403), a URL that isn't heretix-management's (a redirect to its login page, or 404 from heretix-api), and too many failed token attempts (429). Over plain `http://` to anything but localhost, `upload` warns that the token travels unencrypted, as `check` and `scan` do for the API key.
 
 A dry run prints, for example:
 

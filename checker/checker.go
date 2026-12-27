@@ -190,7 +190,12 @@ func Check(ctx context.Context, inv *inventory.Inventory, opts Options) (*CheckR
 		opts.Timeout = 30 * time.Second
 	}
 
-	client := &http.Client{Timeout: opts.Timeout}
+	client := &http.Client{
+		Timeout: opts.Timeout,
+		// A redirect is not followed: the request, API key included, would go to a server the
+		// user did not name.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	result := &CheckResult{Hostname: inv.Hostname}
 
 	// Build source/location lookup
@@ -313,6 +318,15 @@ func sendBatch(ctx context.Context, client *http.Client, apiURL, apiKey string, 
 		return nil, fmt.Errorf("API request to %s: %w", url, err)
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		target := "another address"
+		// Without its path and query, which can hold anything.
+		if loc, err := resp.Location(); err == nil {
+			target = loc.Scheme + "://" + loc.Host
+		}
+		return nil, fmt.Errorf("API answered with a redirect to %s, which is not followed: set --api-url to heretix-api's own address", target)
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)

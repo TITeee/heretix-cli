@@ -111,6 +111,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("--check-registry is a setting of the local checks: add --local-checks")
 	}
 
+	warnPlainHTTP(scanAPIURL, "API key")
 	if scanImage != "" {
 		inv, localFindings, err = collectFromImages(ctx, intr, skip)
 	} else {
