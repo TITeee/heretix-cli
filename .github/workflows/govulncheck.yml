@@ -1,0 +1,31 @@
+name: Known vulnerabilities
+
+# On a schedule as well: a vulnerability in Go or in a dependency is published
+# without anything changing here. When Go's standard library is the one named,
+# raise the version in go.mod, which every workflow builds with.
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "20 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
+      - run: govulncheck ./...
+
+      # The Windows-only code is not part of the run above.
+      - run: GOOS=windows govulncheck ./...

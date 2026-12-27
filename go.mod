@@ -1,6 +1,6 @@
 module github.com/TITeee/heretix-cli
 
-go 1.26.0
+go 1.26.12
 
 require (
 	github.com/CycloneDX/cyclonedx-go v0.10.0
