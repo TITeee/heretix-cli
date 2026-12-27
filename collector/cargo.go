@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // CargoCollector collects Rust crates from Cargo.lock files.
@@ -268,7 +269,7 @@ func cargoDepSectionKind(header string) string {
 // (see parseGoMod).
 func loadCargoManifest(lockPath string) *cargoManifestInfo {
 	cargoToml := filepath.Join(filepath.Dir(lockPath), "Cargo.toml")
-	data, err := os.ReadFile(cargoToml)
+	data, err := safefile.ReadFile(cargoToml)
 	if err != nil {
 		return nil
 	}
@@ -498,7 +499,7 @@ func enrichCargoLicensesFromCache(pkgs []inventory.Package, verbose bool, scanPa
 		if manifest == "" {
 			continue
 		}
-		data, err := os.ReadFile(manifest)
+		data, err := safefile.ReadFile(manifest)
 		if err != nil {
 			continue
 		}
@@ -511,7 +512,7 @@ func enrichCargoLicensesFromCache(pkgs []inventory.Package, verbose bool, scanPa
 		if licenseFile == "" {
 			continue
 		}
-		licData, err := os.ReadFile(filepath.Join(filepath.Dir(manifest), licenseFile))
+		licData, err := safefile.ReadFile(filepath.Join(filepath.Dir(manifest), licenseFile))
 		if err != nil {
 			continue
 		}
@@ -530,7 +531,7 @@ func enrichCargoLicensesFromCache(pkgs []inventory.Package, verbose bool, scanPa
 // crates.io, with their dependency graph resolved to PURLs from the
 // lockfile's own "dependencies" arrays.
 func parseCargoLock(path string, verbose bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

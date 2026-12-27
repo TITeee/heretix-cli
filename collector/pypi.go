@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // pypiExcludeDirs lists directory names to skip during filesystem walk.
@@ -137,7 +138,7 @@ func (c *PyPICollector) Collect(scanPath string, verbose bool, isContainer bool)
 //	    --hash=sha256:abc123 \
 //	    --hash=sha256:def456
 func parseRequirementsTxt(path string, verbose bool) ([]inventory.Package, error) {
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +222,7 @@ func parseRequirementsTxt(path string, verbose bool) ([]inventory.Package, error
 
 // parsePipfileLock parses a Pipfile.lock (JSON) for package versions.
 func parsePipfileLock(path string, verbose bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +288,7 @@ func parsePipfileLock(path string, verbose bool) ([]inventory.Package, error) {
 // Uses a two-pass line-based parser to avoid adding a TOML dependency.
 // Direct/indirect distinction is not set (would require reading pyproject.toml).
 func parsePoetryLock(path string, verbose bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +381,7 @@ func parsePoetryLock(path string, verbose bool) ([]inventory.Package, error) {
 // Uses a two-pass approach: first collect all name→version, then resolve dep PURLs.
 // Entries with a virtual source (the project root itself) are marked as direct.
 func parseUVLock(path string, verbose bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -668,7 +669,7 @@ type distInfoMetadata struct {
 func parseDistInfoMetadata(path string) distInfoMetadata {
 	meta := distInfoMetadata{location: path}
 
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return distInfoMetadata{}
 	}

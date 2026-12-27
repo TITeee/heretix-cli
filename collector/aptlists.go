@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // inventoryPackageRef is a collected package with the architecture dpkg
@@ -89,7 +90,7 @@ func readAptLists(scanPath string, want map[string]bool) (map[string]aptEntry, i
 
 // readPackagesIndex calls fn for every stanza of a Packages index.
 func readPackagesIndex(path string, fn func(pkg, version, arch, sha256 string)) {
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return
 	}
@@ -145,7 +146,7 @@ func releaseOrigin(dir, listName string) string {
 	}
 	prefix := listName[:i+len("_dists_")+j]
 	for _, suffix := range []string{"_InRelease", "_Release"} {
-		f, err := os.Open(filepath.Join(dir, prefix+suffix))
+		f, err := safefile.Open(filepath.Join(dir, prefix+suffix))
 		if err != nil {
 			continue
 		}

@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // ComposerCollector collects PHP packages from composer.lock files.
@@ -69,7 +69,7 @@ func composerPURL(name, version string) string {
 // the set of directly required package names. Returns nil if composer.json is absent.
 func loadComposerDirectSet(lockPath string) map[string]bool {
 	composerJSON := filepath.Join(filepath.Dir(lockPath), "composer.json")
-	data, err := os.ReadFile(composerJSON)
+	data, err := safefile.ReadFile(composerJSON)
 	if err != nil {
 		return nil
 	}
@@ -95,7 +95,7 @@ func loadComposerDirectSet(lockPath string) map[string]bool {
 // parseComposerLock parses a composer.lock (JSON) and returns all packages,
 // including both runtime (packages) and development (packages-dev) dependencies.
 func parseComposerLock(path string, verbose bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

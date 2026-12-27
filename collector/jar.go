@@ -11,12 +11,12 @@ import (
 	"io"
 	"io/fs"
 	"log"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // jarExcludeDirs lists directory names to skip during filesystem walk.
@@ -89,18 +89,26 @@ func (c *JARCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 
 // parseJavaArchiveFile opens an archive on disk and extracts its packages.
 func parseJavaArchiveFile(archivePath string, verbose bool) ([]inventory.Package, error) {
-	digest, err := fileSHA256(archivePath)
+	f, err := safefile.Open(archivePath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	// Streamed, so that a large fat JAR never has to be held in memory.
+	h := sha256.New()
+	size, err := io.Copy(h, f)
+	if err != nil {
+		return nil, err
+	}
+	digest := hex.EncodeToString(h.Sum(nil))
+
+	zr, err := zip.NewReader(f, size)
 	if err != nil {
 		return nil, err
 	}
 
-	zr, err := zip.OpenReader(archivePath)
-	if err != nil {
-		return nil, err
-	}
-	defer zr.Close()
-
-	return parseJavaArchive(&zr.Reader, archivePath, digest, 0, verbose), nil
+	return parseJavaArchive(zr, archivePath, digest, 0, verbose), nil
 }
 
 // mavenCoord is a groupId/artifactId/version triple read from an archive.
@@ -331,20 +339,4 @@ func isJavaArchive(name string) bool {
 		return true
 	}
 	return false
-}
-
-// fileSHA256 streams a file through SHA-256 so that large fat JARs never have to
-// be held in memory.
-func fileSHA256(p string) (string, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }

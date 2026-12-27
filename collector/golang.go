@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // goExcludeDirs lists directory names to skip during filesystem walk.
@@ -328,7 +329,7 @@ func goModuleToPURL(moduleAtVersion string) string {
 // It handles both block require directives (require (...)) and single-line
 // require statements (require name version).
 func parseGoMod(path string, verbose bool) ([]inventory.Package, error) {
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -434,7 +435,7 @@ var goLicenseFileNames = []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "LICEN
 func goModCache() string {
 	saved := map[string]string{}
 	if dir, err := os.UserConfigDir(); err == nil {
-		if data, err := os.ReadFile(filepath.Join(dir, "go", "env")); err == nil {
+		if data, err := safefile.ReadFile(filepath.Join(dir, "go", "env")); err == nil {
 			for _, line := range strings.Split(string(data), "\n") {
 				if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
 					saved[k] = v
@@ -547,7 +548,7 @@ func enrichGoLicensesFromCache(pkgs []inventory.Package, verbose bool) {
 		if licPath == "" {
 			continue
 		}
-		data, err := os.ReadFile(licPath)
+		data, err := safefile.ReadFile(licPath)
 		if err != nil {
 			continue
 		}

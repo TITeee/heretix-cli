@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // GradleCollector collects Java packages from Gradle build files.
@@ -86,7 +87,7 @@ func (c *GradleCollector) Collect(scanPath string, verbose bool, isContainer boo
 // (testCompileClasspath, testRuntimeClasspath, ...) and none of the
 // production ones (compileClasspath, runtimeClasspath, api, ...) resolved it.
 func parseGradleLockfile(path string, verbose bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +167,7 @@ func gradleLockfileScope(configField string) string {
 // parseGradleBuild parses build.gradle (Groovy DSL) for direct dependencies.
 // Fallback when gradle.lockfile is unavailable.
 func parseGradleBuild(path string, verbose bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +178,7 @@ func parseGradleBuild(path string, verbose bool) ([]inventory.Package, error) {
 // parseGradleBuildKts parses build.gradle.kts (Kotlin DSL) for direct dependencies.
 // Fallback when gradle.lockfile is unavailable.
 func parseGradleBuildKts(path string, verbose bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +295,7 @@ func enrichGradleLicensesFromCache(pkgs []inventory.Package, verbose bool) {
 		if pomPath == "" {
 			continue
 		}
-		data, err := os.ReadFile(pomPath)
+		data, err := safefile.ReadFile(pomPath)
 		if err != nil {
 			continue
 		}

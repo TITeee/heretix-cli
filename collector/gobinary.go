@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // goBinaryExcludeDirs lists directory names to skip during the binary walk.
@@ -60,14 +61,14 @@ func (c *GoBinaryCollector) Collect(scanPath string, verbose bool, isContainer b
 		// at all regardless of what the image's tar headers said (NTFS has no
 		// such concept, and os.Stat doesn't synthesize one from the
 		// extension), which would silently skip every binary on that
-		// platform. buildinfo.ReadFile itself sniffs the file's ELF/PE/Mach-O
+		// platform. buildinfo itself sniffs the file's ELF/PE/Mach-O
 		// magic bytes and returns quickly for anything else, so this stays
 		// cheap without depending on platform-specific permission semantics.
 		if !d.Type().IsRegular() {
 			return nil
 		}
 
-		bi, err := buildinfo.ReadFile(path)
+		bi, err := goBuildInfo(path)
 		if err != nil {
 			return nil // not a Go binary, or unreadable
 		}
@@ -127,4 +128,13 @@ func (c *GoBinaryCollector) Collect(scanPath string, verbose bool, isContainer b
 		log.Printf("[gobinary] collected %d packages", len(pkgs))
 	}
 	return pkgs, nil
+}
+
+func goBuildInfo(path string) (*buildinfo.BuildInfo, error) {
+	f, err := safefile.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return buildinfo.Read(f)
 }

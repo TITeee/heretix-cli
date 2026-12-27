@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // NPMCollector collects npm packages from lock files and global npm.
@@ -120,7 +121,7 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 //	Pass 1 – build a name→version map from all packages entries.
 //	Pass 2 – build Package structs with Direct and Deps populated.
 func parsePackageLock(path string, verbose bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +277,7 @@ func flattenDeps(prefix string, deps map[string]packageLockDep, location string)
 //	"package@^1.0.0":
 //	  version "1.2.3"
 func parseYarnLock(path string, verbose bool) ([]inventory.Package, error) {
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +330,7 @@ func parseYarnLock(path string, verbose bool) ([]inventory.Package, error) {
 // It reads the "importers:" section to collect direct dependency names,
 // then reads the "packages:" section for all resolved packages.
 func parsePnpmLock(path string, verbose bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -857,7 +858,7 @@ func parsePnpmVirtualStore(pnpmPath string, verbose bool) ([]inventory.Package, 
 
 // readPackageJSONVersion reads the "version" field from a package.json file.
 func readPackageJSONVersion(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
@@ -882,7 +883,7 @@ func readNodeModuleLicense(lockfileDir, pkgName string) string {
 // parsePackageJSONLicense reads the license field from a package.json at pkgJSONPath.
 // Returns "" when the file does not exist or has no license field.
 func parsePackageJSONLicense(pkgJSONPath string) string {
-	data, err := os.ReadFile(pkgJSONPath)
+	data, err := safefile.ReadFile(pkgJSONPath)
 	if err != nil {
 		return ""
 	}

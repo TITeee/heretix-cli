@@ -2,11 +2,12 @@ package detector
 
 import (
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
+
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // CICDPoisoningDetector scans CI/CD configuration files for patterns commonly
@@ -174,7 +175,7 @@ func (t *runBlockTracker) observe(line string) bool {
 }
 
 func scanCIFile(path, system string) ([]Finding, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

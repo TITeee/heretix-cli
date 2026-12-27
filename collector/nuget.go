@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // NuGetCollector collects .NET packages (ecosystem NuGet) from two files:
@@ -117,7 +117,7 @@ func splitNuGetKey(key string) (name, version string, ok bool) {
 }
 
 func parseDepsJSON(path string) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +208,7 @@ type nugetLockEntry struct {
 }
 
 func parseNuGetLock(path string) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

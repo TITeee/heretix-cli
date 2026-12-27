@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // DepConfusionDetector scans project configuration and lockfiles for indicators
@@ -341,7 +342,7 @@ var wellKnownPublicScopes = map[string]bool{
 // checkPackageJSON checks for scoped packages without a corresponding .npmrc
 // registry mapping, and for unpinned version specifiers.
 func checkPackageJSON(path string, sc *scopeChecker) []Finding {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -443,7 +444,7 @@ type npmrcConfig struct {
 func readNpmrcConfig(path string) npmrcConfig {
 	cfg := npmrcConfig{mappedScopes: map[string]bool{}}
 
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return cfg
 	}
@@ -484,7 +485,7 @@ func isPublicNpmRegistry(registry string) bool {
 // which a lockfile resolving from registry.npmjs.org is a dep-confusion signal.
 func readNpmrcPrivateScopeMappings(path string) map[string]bool {
 	private := map[string]bool{}
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return private
 	}
@@ -514,7 +515,7 @@ func readNpmrcPrivateScopeMappings(path string) map[string]bool {
 // registry declaration we cannot distinguish private from public packages, and
 // doing so produces massive false-positive noise for transitive dependencies.
 func checkPackageLock(path string, _ *scopeChecker) []Finding {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -578,7 +579,7 @@ func checkYarnLock(path string, _ *scopeChecker) []Finding {
 		return nil
 	}
 
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return nil
 	}
@@ -635,7 +636,7 @@ func checkPnpmLock(path string, _ *scopeChecker) []Finding {
 		return nil
 	}
 
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return nil
 	}
@@ -694,7 +695,7 @@ func checkPnpmLock(path string, _ *scopeChecker) []Finding {
 // version wins. Reporting every unpinned line regardless produced up to two
 // findings per requirement on files where no substitution was possible.
 func checkRequirementsTxt(path string) []Finding {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -772,7 +773,7 @@ func checkRequirementsTxt(path string) []Finding {
 
 // checkPipConf checks pip.conf / pip.ini for extra-index-url configuration.
 func checkPipConf(path string) []Finding {
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return nil
 	}
@@ -800,7 +801,7 @@ func checkPipConf(path string) []Finding {
 
 // checkPipfile checks Pipfile [[source]] entries for non-PyPI sources.
 func checkPipfile(path string) []Finding {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -840,7 +841,7 @@ func checkPipfile(path string) []Finding {
 
 // checkPyprojectToml checks pyproject.toml for non-standard Poetry/uv sources.
 func checkPyprojectToml(path string) []Finding {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -907,7 +908,7 @@ func checkPyprojectToml(path string) []Finding {
 // Instead of walking the entire tree for go.mod files, it reads only the sibling
 // go.mod in the same directory as the go.env (the module that owns this config).
 func checkGoEnv(path string) []Finding {
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return nil
 	}
@@ -932,7 +933,7 @@ func checkGoEnv(path string) []Finding {
 
 	// Read only the sibling go.mod — the module that owns this go.env.
 	siblingMod := filepath.Join(filepath.Dir(path), "go.mod")
-	data, err := os.ReadFile(siblingMod)
+	data, err := safefile.ReadFile(siblingMod)
 	if err != nil {
 		return nil
 	}

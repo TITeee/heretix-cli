@@ -17,6 +17,7 @@ import (
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/TITeee/heretix-cli/collector"
+	"github.com/TITeee/heretix-cli/inventory"
 	"github.com/TITeee/heretix-cli/management"
 	"github.com/TITeee/heretix-cli/remediate"
 	"github.com/TITeee/heretix-cli/sbom"
@@ -194,18 +195,8 @@ func runRemediate(cmd *cobra.Command, args []string) {
 // the plan is made from what the host has now.
 func refreshHost(ctx context.Context, client *management.Client, hostname string) (*management.ScanResult, error) {
 	const scanPath = "/"
-	// The run reports in its own words: the collectors' line for each of them is left out.
-	collector.Progress = io.Discard
-	defer func() { collector.Progress = os.Stderr }()
-	inv, err := collector.CollectAll(scanPath, nil, false, false, nil)
+	inv, err := unlessDone(ctx, func() (*inventory.Inventory, error) { return collectHost(scanPath) })
 	if err != nil {
-		return nil, fmt.Errorf("collection failed: %w", err)
-	}
-	// Uploaded, it would replace the inventory of this host with one that lacks a source.
-	if failed := failedCollectors(inv); failed != "" {
-		return nil, fmt.Errorf("collection failed: %s could not be read, so nothing was uploaded", failed)
-	}
-	if err := applyRuntimeFacts(inv, scanPath, "on", false); err != nil {
 		return nil, err
 	}
 	bom := sbom.GenerateCycloneDX(inv, sbom.Generator{Name: "heretix-cli", Version: sbomVersion(), Lifecycle: inferLifecycle(scanPath, false)})
@@ -220,6 +211,46 @@ func refreshHost(ctx context.Context, client *management.Client, hostname string
 		return nil, fmt.Errorf("upload failed: %w%s", err, uploadHint(err))
 	}
 	return asset.Scan, nil
+}
+
+func collectHost(scanPath string) (*inventory.Inventory, error) {
+	// The run reports in its own words: the collectors' line for each of them is left out.
+	collector.Progress = io.Discard
+	defer func() { collector.Progress = os.Stderr }()
+	inv, err := collector.CollectAll(scanPath, nil, false, false, nil)
+	if err != nil {
+		return nil, fmt.Errorf("collection failed: %w", err)
+	}
+	// Uploaded, it would replace the inventory of this host with one that lacks a source.
+	if failed := failedCollectors(inv); failed != "" {
+		return nil, fmt.Errorf("collection failed: %s could not be read, so nothing was uploaded", failed)
+	}
+	if err := applyRuntimeFacts(inv, scanPath, "on", false); err != nil {
+		return nil, err
+	}
+	return inv, nil
+}
+
+// unlessDone runs f, which does not watch a context, and stops waiting for it when ctx
+// ends: a run past its --timeout, or told to stop, must not go on holding the lock. f is
+// left behind, for the end of the process to stop.
+func unlessDone[T any](ctx context.Context, f func() (T, error)) (T, error) {
+	type result struct {
+		value T
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		value, err := f()
+		done <- result{value, err}
+	}()
+	select {
+	case r := <-done:
+		return r.value, r.err
+	case <-ctx.Done():
+		var none T
+		return none, fmt.Errorf("collection stopped before it finished: %w", ctx.Err())
+	}
 }
 
 func stdinIsTerminal() bool {

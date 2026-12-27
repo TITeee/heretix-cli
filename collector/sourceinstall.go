@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // RuntimesCollector collects language runtimes installed outside any package
@@ -137,7 +138,7 @@ func readNodeInstall(root, header string) (inventory.Package, error) {
 	if !isExecutable(filepath.Join(root, "bin", "node")) {
 		return inventory.Package{}, fmt.Errorf("%s: no bin/node beside it, not a Node.js install", header)
 	}
-	data, err := os.ReadFile(header)
+	data, err := safefile.ReadFile(header)
 	if err != nil {
 		return inventory.Package{}, err
 	}
@@ -165,7 +166,7 @@ func readPythonInstall(root, includeDir, header string) (inventory.Package, erro
 	if !isExecutable(filepath.Join(root, "bin", includeDir)) {
 		return inventory.Package{}, fmt.Errorf("%s: no bin/%s beside it, not a Python install", header, includeDir)
 	}
-	data, err := os.ReadFile(header)
+	data, err := safefile.ReadFile(header)
 	if err != nil {
 		return inventory.Package{}, err
 	}
@@ -186,7 +187,7 @@ func readPythonInstall(root, includeDir, header string) (inventory.Package, erro
 }
 
 func readJavaInstall(release string) (inventory.Package, error) {
-	f, err := os.Open(release)
+	f, err := safefile.Open(release)
 	if err != nil {
 		return inventory.Package{}, err
 	}

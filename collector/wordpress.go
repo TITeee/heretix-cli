@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // WordPressCollector collects WordPress core, plugins and themes from the
@@ -98,7 +99,7 @@ var wpVersionRe = regexp.MustCompile(`\$wp_version\s*=\s*['"]([^'"]+)['"]`)
 // An error means root is not a WordPress site (no readable version.php).
 func collectWordPressSite(root string) ([]inventory.Package, error) {
 	versionFile := filepath.Join(root, "wp-includes", "version.php")
-	data, err := os.ReadFile(versionFile)
+	data, err := safefile.ReadFile(versionFile)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +269,7 @@ var headerEndRe = regexp.MustCompile(`\s*(?:\*/|\?>).*$`)
 // A header that is missing is "".
 func readWordPressHeaders(path string, names []string) map[string]string {
 	out := make(map[string]string, len(names))
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return out
 	}

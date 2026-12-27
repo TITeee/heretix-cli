@@ -15,6 +15,7 @@ import (
 	rpmdb "github.com/knqyf263/go-rpmdb/pkg"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // RPMCollector collects packages from the RPM database.
@@ -181,7 +182,7 @@ func findRPMDatabases(root string) []string {
 	for _, dir := range rpmDBDirs {
 		for _, name := range rpmDBFileNames {
 			path := filepath.Join(root, dir, name)
-			if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 				found = append(found, path)
 			}
 		}
@@ -275,7 +276,7 @@ func parseOSRelease(scanPath string) (id, versionID string) {
 	}
 	var data []byte
 	for _, p := range candidates {
-		if d, err := os.ReadFile(p); err == nil {
+		if d, err := safefile.ReadFile(p); err == nil {
 			data = d
 			break
 		}

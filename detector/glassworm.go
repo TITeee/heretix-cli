@@ -3,12 +3,13 @@ package detector
 import (
 	"bufio"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // GlassWormDetector scans source files for invisible/zero-width Unicode characters
@@ -139,7 +140,7 @@ type charOccurrence struct {
 // the file and the character are what a reviewer acts on. Reporting every
 // occurrence separately turned one problem into hundreds of findings.
 func scanFile(path string) ([]Finding, error) {
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return nil, err
 	}

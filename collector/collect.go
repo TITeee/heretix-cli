@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // isFilesystemRoot reports whether scanPath resolves to the root of its
@@ -224,6 +225,14 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 			"windows runs only on a Windows host scanning its root, and rpm, dpkg and apk only on Linux or for an image.")
 	}
 
+	root := ""
+	if isContainer {
+		root = scanPath
+	}
+	if w := safefile.SkippedWarning(root); w != "" {
+		log.Print(w)
+	}
+
 	if !isContainer {
 		relaxForHost(allPkgs)
 	}
@@ -277,7 +286,7 @@ func detectOSInfo(scanPath string) inventory.OSInfo {
 
 	var data []byte
 	for _, p := range candidates {
-		if d, err := os.ReadFile(p); err == nil {
+		if d, err := safefile.ReadFile(p); err == nil {
 			data = d
 			break
 		}

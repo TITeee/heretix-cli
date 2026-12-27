@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // MaliciousInstallDetector scans npm lifecycle scripts and Python setup.py
@@ -129,7 +131,7 @@ type pkgJSON struct {
 }
 
 func checkInstallScripts(path string) ([]Finding, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +258,7 @@ func checkHookScript(pkgPath, pkgName, hook, cmd string) []Finding {
 	if err != nil || info.IsDir() || info.Size() > maxHookScriptSize {
 		return nil
 	}
-	data, err := os.ReadFile(scriptPath)
+	data, err := safefile.ReadFile(scriptPath)
 	if err != nil {
 		return nil
 	}
@@ -345,7 +347,7 @@ func checkEntrypointScript(pkgPath, pkgName, entrypointRel string) []Finding {
 	if err != nil || info.IsDir() || info.Size() > maxHookScriptSize {
 		return nil
 	}
-	data, err := os.ReadFile(scriptPath)
+	data, err := safefile.ReadFile(scriptPath)
 	if err != nil {
 		return nil
 	}
@@ -413,7 +415,7 @@ var executableMagic = []struct {
 // "" if it matches none of them — independent of its extension, since a
 // bundled binary is often named to look like data (.bin, .dat).
 func detectExecutableFormat(path string) string {
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return ""
 	}
@@ -468,7 +470,7 @@ func longestLineLen(s string) int {
 // ── Python ───────────────────────────────────────────────────────────────────
 
 func checkSetupPy(path string) ([]Finding, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -530,7 +532,7 @@ func checkSetupPy(path string) ([]Finding, error) {
 // files contain only paths, so this distinction is exact rather than heuristic.
 // Used by the 2026 Hades campaign to gain persistence from a wheel install.
 func checkPthFile(path string) ([]Finding, error) {
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return nil, err
 	}

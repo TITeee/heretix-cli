@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // DPKGCollector collects packages from the dpkg database (Debian/Ubuntu).
@@ -35,7 +36,7 @@ func (c *DPKGCollector) Collect(scanPath string, verbose bool, isContainer bool)
 // parseStatusFile parses <scanPath>/var/lib/dpkg/status directly.
 // This works for both live systems and extracted container filesystems.
 func (c *DPKGCollector) parseStatusFile(statusPath, scanPath string, verbose bool) ([]inventory.Package, error) {
-	f, err := os.Open(statusPath)
+	f, err := safefile.Open(statusPath)
 	if err != nil {
 		return nil, fmt.Errorf("open dpkg status: %w", err)
 	}
@@ -355,7 +356,7 @@ func parseDpkgSectionField(v string) string {
 // parenthesized. The sbom package converts the DEP-5 short names to SPDX IDs.
 func parseDpkgCopyrightLicense(scanPath, pkgName string) string {
 	path := filepath.Join(scanPath, "usr", "share", "doc", pkgName, "copyright")
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return ""
 	}

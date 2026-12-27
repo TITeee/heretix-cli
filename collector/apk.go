@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // APKCollector collects packages from the Alpine Linux APK database.
@@ -52,7 +53,7 @@ func detectAlpineEcosystem(scanPath string) string {
 	}
 
 	for _, p := range candidates {
-		data, err := os.ReadFile(p)
+		data, err := safefile.ReadFile(p)
 		if err != nil {
 			continue
 		}
@@ -93,7 +94,7 @@ func detectAlpineEcosystem(scanPath string) string {
 // "p:" = provides, "F:" = a directory the package owns and "R:" = a file in it.
 // osID is the os-release ID, for the PURLs the dependencies are written as.
 func parseAPKDatabase(dbPath string, ecosystem string, osID string, verbose bool) ([]inventory.Package, error) {
-	f, err := os.Open(dbPath)
+	f, err := safefile.Open(dbPath)
 	if err != nil {
 		return nil, err
 	}

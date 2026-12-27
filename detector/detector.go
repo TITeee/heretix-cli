@@ -9,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // Finding represents a single local security finding detected without API access.
@@ -180,6 +182,13 @@ func RunAll(scanPath string, verbose bool, isContainer bool, checkRegistry bool)
 			continue
 		}
 		all = append(all, r.findings...)
+	}
+	root := ""
+	if isContainer {
+		root = scanPath
+	}
+	if w := safefile.SkippedWarning(root); w != "" {
+		log.Print(w)
 	}
 	return all, nil
 }

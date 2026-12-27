@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // BundlerCollector collects Ruby gems from Gemfile.lock files.
@@ -256,7 +257,7 @@ func bundleWithoutGroups(lockDir, scanPath string, isContainer bool) []string {
 		}
 	}
 
-	data, err := os.ReadFile(filepath.Join(configDir, "config"))
+	data, err := safefile.ReadFile(filepath.Join(configDir, "config"))
 	if err != nil {
 		return nil
 	}
@@ -423,7 +424,7 @@ func allGroupsExcluded(groups []string, excluded map[string]bool) bool {
 // parseGemfileLockFile parses one Gemfile.lock and returns the gems sourced
 // from rubygems.org, with their dependency graph resolved to PURLs.
 func parseGemfileLockFile(path string, verbose bool, scanPath string, isContainer bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

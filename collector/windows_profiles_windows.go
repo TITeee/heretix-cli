@@ -15,6 +15,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/TITeee/heretix-cli/safefile"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -269,7 +270,7 @@ func withHivePrivileges(f func() error) error {
 }
 
 func copyHiveFile(from, to string) error {
-	in, err := os.Open(from)
+	in, err := safefile.Open(from)
 	if err != nil {
 		return err
 	}

@@ -3,10 +3,11 @@ package detector
 import (
 	"encoding/json"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // LockFileIntegrityDetector checks lockfiles for weak/missing integrity hashes,
@@ -84,7 +85,7 @@ type npmManifest struct {
 // 1. Direct dependencies using SHA-1 integrity (cryptographically weak).
 // 2. Direct dependencies declared in package.json but absent in the lockfile (drift).
 func checkNpmLockIntegrity(path string) ([]Finding, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +98,7 @@ func checkNpmLockIntegrity(path string) ([]Finding, error) {
 
 	// Resolve the set of direct dependency names from package.json.
 	directDeps := map[string]bool{}
-	manifestData, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	manifestData, err := safefile.ReadFile(filepath.Join(dir, "package.json"))
 	if err == nil {
 		var manifest npmManifest
 		if json.Unmarshal(manifestData, &manifest) == nil {
@@ -199,13 +200,13 @@ func lockHasPackage(packages map[string]npmLockPkg, dep string) bool {
 // was never fetched/verified, which can indicate tampering or a stale lockfile.
 func checkGoSumDrift(sumPath string) ([]Finding, error) {
 	dir := filepath.Dir(sumPath)
-	modData, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	modData, err := safefile.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {
 		return nil, nil // no go.mod alongside go.sum, skip
 	}
 
 	// Parse go.sum: build a set of "module version" entries (excluding /go.mod lines).
-	sumData, err := os.ReadFile(sumPath)
+	sumData, err := safefile.ReadFile(sumPath)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +282,7 @@ type pipfilePkg struct {
 // checkPipfileLock flags packages in Pipfile.lock that have no hash entries,
 // meaning their contents cannot be cryptographically verified at install time.
 func checkPipfileLock(path string) ([]Finding, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

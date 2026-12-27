@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // MavenCollector collects Java packages from pom.xml files.
@@ -274,7 +274,7 @@ func parseMavenDependencyText(output string, pomPath string, verbose bool) ([]in
 // parsePomXml directly parses a pom.xml file to extract basic dependency information.
 // This is a fallback when Maven is not available.
 func parsePomXml(pomPath string, verbose bool) ([]inventory.Package, error) {
-	data, err := os.ReadFile(pomPath)
+	data, err := safefile.ReadFile(pomPath)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +344,7 @@ func enrichLicenses(pomPath string, pkgs []inventory.Package, verbose bool) {
 // parsePomXmlLicenses extracts the project's license information from pom.xml.
 // This is typically only present in the root project, not in dependencies.
 func parsePomXmlLicenses(pomPath string, verbose bool) map[string]string {
-	data, err := os.ReadFile(pomPath)
+	data, err := safefile.ReadFile(pomPath)
 	if err != nil {
 		return nil
 	}

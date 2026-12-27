@@ -4,11 +4,12 @@ import (
 	"bufio"
 	"io/fs"
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
+
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // HardcodedSecretsDetector scans source and config files for hardcoded secrets
@@ -130,7 +131,7 @@ func (d *HardcodedSecretsDetector) Detect(scanPath string, verbose bool, progres
 }
 
 func scanForSecrets(path string) ([]Finding, error) {
-	f, err := os.Open(path)
+	f, err := safefile.Open(path)
 	if err != nil {
 		return nil, err
 	}

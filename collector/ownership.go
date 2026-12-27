@@ -3,11 +3,11 @@ package collector
 import (
 	"bufio"
 	"log"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/safefile"
 )
 
 // osPackageSources are the Package.Source values the OS package collectors
@@ -156,7 +156,7 @@ func addRPMFiles(scanPath string, add func(path, owner string), verbose bool) {
 func addDpkgFiles(scanPath string, add func(path, owner string), verbose bool) {
 	lists, _ := filepath.Glob(filepath.Join(scanPath, "var", "lib", "dpkg", "info", "*.list"))
 	for _, list := range lists {
-		f, err := os.Open(list)
+		f, err := safefile.Open(list)
 		if err != nil {
 			if verbose {
 				log.Printf("[ownership] %s: %v", list, err)
@@ -178,7 +178,7 @@ func addDpkgFiles(scanPath string, add func(path, owner string), verbose bool) {
 // addAPKFiles reads /lib/apk/db/installed, where each package lists its files
 // as an "F:<dir>" line followed by one "R:<file>" line per file in it.
 func addAPKFiles(scanPath string, add func(path, owner string), verbose bool) {
-	f, err := os.Open(filepath.Join(scanPath, "lib", "apk", "db", "installed"))
+	f, err := safefile.Open(filepath.Join(scanPath, "lib", "apk", "db", "installed"))
 	if err != nil {
 		return
 	}
