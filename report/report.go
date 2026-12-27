@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/TITeee/heretix-cli/checker"
 	"github.com/TITeee/heretix-cli/detector"
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/termsafe"
 )
 
 func isMalwareID(externalID string) bool {
@@ -90,7 +92,7 @@ func buildRows(inv *inventory.Inventory, result *checker.CheckResult, opts Optio
 		if r.Location != "" {
 			sourceDisp = r.Location
 		}
-		sourceDisp = truncate(sourceDisp, 20)
+		sourceDisp = truncate(termsafe.Text(sourceDisp), 20)
 
 		for _, v := range r.Vulnerabilities {
 			vulnID := v.ExternalID
@@ -123,7 +125,7 @@ func buildRows(inv *inventory.Inventory, result *checker.CheckResult, opts Optio
 				if !isDevOnly(m) {
 					rows[i].devOnly = false
 				}
-				if r.Version != rows[i].version {
+				if termsafe.Text(r.Version) != rows[i].version {
 					rows[i].versionMixed = true
 				}
 				continue
@@ -143,14 +145,14 @@ func buildRows(inv *inventory.Inventory, result *checker.CheckResult, opts Optio
 
 			index[key] = len(rows)
 			rows = append(rows, reportRow{
-				ecosystem:   r.Ecosystem,
-				pkg:         r.Package,
-				sourcePkg:   sourcePkg,
-				version:     r.Version,
+				ecosystem:   termsafe.Text(r.Ecosystem),
+				pkg:         termsafe.Text(r.Package),
+				sourcePkg:   termsafe.Text(sourcePkg),
+				version:     termsafe.Text(r.Version),
 				sourceDisp:  sourceDisp,
-				dbSource:    dbSource,
-				vulnID:      vulnID,
-				summary:     v.Summary,
+				dbSource:    termsafe.Text(dbSource),
+				vulnID:      termsafe.Text(vulnID),
+				summary:     termsafe.Text(strings.Join(strings.Fields(v.Summary), " ")),
 				cvss:        v.CvssScore,
 				epss:        v.EpssScore,
 				severity:    v.Severity,
@@ -190,8 +192,8 @@ func PrintTable(w io.Writer, inv *inventory.Inventory, result *checker.CheckResu
 func PrintTableWithOptions(w io.Writer, inv *inventory.Inventory, result *checker.CheckResult, source string, opts Options) {
 	fmt.Fprintln(w, "Vulnerability Check Report")
 	fmt.Fprintln(w, "==========================")
-	fmt.Fprintf(w, "Source:     %s\n", source)
-	fmt.Fprintf(w, "Host:       %s\n", result.Hostname)
+	fmt.Fprintf(w, "Source:     %s\n", termsafe.Text(source))
+	fmt.Fprintf(w, "Host:       %s\n", termsafe.Text(result.Hostname))
 
 	// Count packages by source type
 	sourceCounts := make(map[string]int)
@@ -200,7 +202,7 @@ func PrintTableWithOptions(w io.Writer, inv *inventory.Inventory, result *checke
 	}
 	countParts := []string{}
 	for src, cnt := range sourceCounts {
-		countParts = append(countParts, fmt.Sprintf("%s: %d", src, cnt))
+		countParts = append(countParts, fmt.Sprintf("%s: %d", termsafe.Text(src), cnt))
 	}
 	fmt.Fprintf(w, "Packages:   %d checked (%s)\n", len(inv.Packages), strings.Join(countParts, ", "))
 	fmt.Fprintln(w)
@@ -253,7 +255,7 @@ func PrintTableWithOptions(w io.Writer, inv *inventory.Inventory, result *checke
 		if len(result.Errors) > 0 {
 			fmt.Fprintln(w, "Errors:")
 			for _, e := range result.Errors {
-				fmt.Fprintf(w, "  - %s\n", e)
+				fmt.Fprintf(w, "  - %s\n", termsafe.Text(e))
 			}
 			fmt.Fprintln(w)
 		}
@@ -418,7 +420,7 @@ func PrintTableWithOptions(w io.Writer, inv *inventory.Inventory, result *checke
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "Errors:")
 		for _, e := range result.Errors {
-			fmt.Fprintf(w, "  - %s\n", e)
+			fmt.Fprintf(w, "  - %s\n", termsafe.Text(e))
 		}
 	}
 }
@@ -509,6 +511,11 @@ func PrintJSON(w io.Writer, inv *inventory.Inventory, result *checker.CheckResul
 func PrintFindings(w io.Writer, findings []detector.Finding) {
 	if len(findings) == 0 {
 		return
+	}
+
+	findings = slices.Clone(findings)
+	for i, f := range findings {
+		findings[i].File, findings[i].Detail = termsafe.Text(f.File), termsafe.Text(f.Detail)
 	}
 
 	// TYPE and FILE are sized to their longest value rather than truncated:

@@ -20,6 +20,7 @@ import (
 	"github.com/TITeee/heretix-cli/management"
 	"github.com/TITeee/heretix-cli/remediate"
 	"github.com/TITeee/heretix-cli/sbom"
+	"github.com/TITeee/heretix-cli/termsafe"
 	"github.com/spf13/cobra"
 )
 
@@ -175,7 +176,7 @@ func runRemediate(cmd *cobra.Command, args []string) {
 		LogDir: remediateLogDir, KeepLogs: remediateKeepLogs, NoLog: remediateNoLog, CLIVer: rootCmd.Version,
 	}
 	deps := remediateDeps{
-		Client: client, Runner: remediate.ExecRunner{}, Manager: manager, Stdout: out, Secrets: []string{token},
+		Client: client, Runner: remediate.ExecRunner{}, Manager: manager, Stdout: termsafe.Writer(out), Secrets: []string{token},
 		Refresh: func(ctx context.Context) (*management.ScanResult, error) { return refreshHost(ctx, client, hostname) },
 	}
 	if interactive {
@@ -213,7 +214,7 @@ func refreshHost(ctx context.Context, client *management.Client, hostname string
 func collectHost(scanPath string) (*inventory.Inventory, error) {
 	// The run reports in its own words: the collectors' line for each of them is left out.
 	collector.Progress = io.Discard
-	defer func() { collector.Progress = os.Stderr }()
+	defer func(w io.Writer) { collector.Progress = w }(collector.Progress)
 	inv, err := collector.CollectAll(scanPath, nil, false, false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("collection failed: %w", err)

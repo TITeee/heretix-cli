@@ -8,6 +8,7 @@ import (
 	"github.com/TITeee/heretix-cli/container"
 	"github.com/TITeee/heretix-cli/detector"
 	"github.com/TITeee/heretix-cli/report"
+	"github.com/TITeee/heretix-cli/termsafe"
 	"github.com/spf13/cobra"
 )
 
@@ -56,13 +57,13 @@ func runDetect(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Warning: could not parse FROM from %s: %v\n", detectDockerfile, err)
 			} else if baseRef != "" {
-				fmt.Fprintf(os.Stderr, "Dockerfile base image detected: %s\n", baseRef)
+				fmt.Fprintf(os.Stderr, "Dockerfile base image detected: %s\n", termsafe.Text(baseRef))
 				images = append(images, baseRef)
 			}
 		}
 
 		for _, imageRef := range images {
-			fmt.Fprintf(os.Stderr, "Loading image %s...\n", imageRef)
+			fmt.Fprintf(os.Stderr, "Loading image %s...\n", termsafe.Text(imageRef))
 			rootfs, info, cleanup, err := container.ExtractImageWith(ctx, imageRef, container.Options{Platform: detectPlatform, Verbose: detectVerbose})
 			if err != nil {
 				return fmt.Errorf("extract image %s: %w", imageRef, err)
@@ -70,7 +71,7 @@ func runDetect(cmd *cobra.Command, args []string) error {
 			if info.Notice != "" {
 				fmt.Fprintf(os.Stderr, "Note: %s\n", info.Notice)
 			}
-			fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", imageRef, platformSuffix(info.Platform))
+			fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", termsafe.Text(imageRef), platformSuffix(info.Platform))
 			release := intr.onInterrupt(cleanup)
 			var f []detector.Finding
 			intr.walk(func() { f, _ = detector.RunAll(rootfs, detectVerbose, true, detectCheckRegistry) })

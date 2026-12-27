@@ -10,6 +10,7 @@ import (
 
 	"github.com/TITeee/heretix-cli/checker"
 	"github.com/TITeee/heretix-cli/report"
+	"github.com/TITeee/heretix-cli/termsafe"
 	"github.com/spf13/cobra"
 )
 
@@ -99,13 +100,13 @@ func runCheck(cmd *cobra.Command, args []string) error {
 	}
 
 	if w := incompleteWarning(result); w != "" {
-		fmt.Fprintln(os.Stderr, w)
+		fmt.Fprintln(os.Stderr, termsafe.Text(w))
 	}
 	for _, w := range truncatedWarnings(result) {
-		fmt.Fprintln(os.Stderr, w)
+		fmt.Fprintln(os.Stderr, termsafe.Text(w))
 	}
 	for _, w := range coverageWarnings(result) {
-		fmt.Fprintln(os.Stderr, w)
+		fmt.Fprintln(os.Stderr, termsafe.Text(w))
 	}
 
 	reportOpts := report.Options{RuntimeOnly: checkRuntimeOnly}

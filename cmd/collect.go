@@ -13,6 +13,7 @@ import (
 	"github.com/TITeee/heretix-cli/container"
 	"github.com/TITeee/heretix-cli/inventory"
 	"github.com/TITeee/heretix-cli/sbom"
+	"github.com/TITeee/heretix-cli/termsafe"
 	"github.com/spf13/cobra"
 )
 
@@ -143,7 +144,7 @@ func runCollectWithImage(skip []string) error {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: could not parse FROM from %s: %v\n", collectDockerfile, err)
 		} else if baseRef != "" {
-			fmt.Fprintf(os.Stderr, "Dockerfile base image detected: %s\n", baseRef)
+			fmt.Fprintf(os.Stderr, "Dockerfile base image detected: %s\n", termsafe.Text(baseRef))
 			images = append(images, baseRef)
 		}
 	}
@@ -153,7 +154,7 @@ func runCollectWithImage(skip []string) error {
 
 	var primaryDigest, primaryPlatform string
 	for _, imageRef := range images {
-		fmt.Fprintf(os.Stderr, "Loading image %s...\n", imageRef)
+		fmt.Fprintf(os.Stderr, "Loading image %s...\n", termsafe.Text(imageRef))
 		rootfs, info, cleanup, err := container.ExtractImageWith(ctx, imageRef, container.Options{Platform: collectPlatform, Verbose: collectVerbose})
 		if err != nil {
 			return fmt.Errorf("extract image %s: %w", imageRef, err)
@@ -162,7 +163,7 @@ func runCollectWithImage(skip []string) error {
 			fmt.Fprintf(os.Stderr, "Note: %s\n", info.Notice)
 		}
 
-		fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", imageRef, platformSuffix(info.Platform))
+		fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", termsafe.Text(imageRef), platformSuffix(info.Platform))
 		release := intr.onInterrupt(cleanup)
 		var inv *inventory.Inventory
 		intr.walk(func() { inv, err = collector.CollectAll(rootfs, skip, collectVerbose, true, info.Env) })

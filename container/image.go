@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/TITeee/heretix-cli/termsafe"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -312,10 +313,10 @@ func extractLayers(img v1.Image, destDir string, verbose bool) error {
 		return err
 	}
 	if len(left) > 0 {
-		fmt.Fprintf(os.Stderr, "Warning: entries of the image that could not be extracted and were not scanned: %d, the first: %s\n", len(left), left[0])
+		fmt.Fprintf(os.Stderr, "Warning: entries of the image that could not be extracted and were not scanned: %d, the first: %s\n", len(left), termsafe.Text(left[0]))
 		if verbose {
 			for _, l := range left {
-				fmt.Fprintf(os.Stderr, "[container] not extracted: %s\n", l)
+				fmt.Fprintf(os.Stderr, "[container] not extracted: %s\n", termsafe.Text(l))
 			}
 		}
 	}

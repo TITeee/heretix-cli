@@ -13,6 +13,7 @@ import (
 	"github.com/TITeee/heretix-cli/detector"
 	"github.com/TITeee/heretix-cli/inventory"
 	"github.com/TITeee/heretix-cli/report"
+	"github.com/TITeee/heretix-cli/termsafe"
 	"github.com/spf13/cobra"
 )
 
@@ -155,13 +156,13 @@ func runScan(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(os.Stderr, "Warning: the results are incomplete. Reading %s failed (see above); any findings in those packages are missing, so the exit code is 2.\n", failed)
 	}
 	if w := incompleteWarning(result); w != "" {
-		fmt.Fprintln(os.Stderr, w)
+		fmt.Fprintln(os.Stderr, termsafe.Text(w))
 	}
 	for _, w := range truncatedWarnings(result) {
-		fmt.Fprintln(os.Stderr, w)
+		fmt.Fprintln(os.Stderr, termsafe.Text(w))
 	}
 	for _, w := range coverageWarnings(result) {
-		fmt.Fprintln(os.Stderr, w)
+		fmt.Fprintln(os.Stderr, termsafe.Text(w))
 	}
 
 	scanLabel := scanScanPath
@@ -218,7 +219,7 @@ func collectFromImages(ctx context.Context, intr *interruptHandler, skip []strin
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: could not parse FROM from %s: %v\n", scanDockerfile, err)
 		} else if baseRef != "" {
-			fmt.Fprintf(os.Stderr, "Dockerfile base image detected: %s\n", baseRef)
+			fmt.Fprintf(os.Stderr, "Dockerfile base image detected: %s\n", termsafe.Text(baseRef))
 			images = append(images, baseRef)
 		}
 	}
@@ -228,7 +229,7 @@ func collectFromImages(ctx context.Context, intr *interruptHandler, skip []strin
 	var combinedInv *inventory.Inventory
 
 	for _, imageRef := range images {
-		fmt.Fprintf(os.Stderr, "Loading image %s...\n", imageRef)
+		fmt.Fprintf(os.Stderr, "Loading image %s...\n", termsafe.Text(imageRef))
 		rootfs, info, cleanup, err := container.ExtractImageWith(ctx, imageRef, container.Options{Platform: scanPlatform, Verbose: scanVerbose})
 		if err != nil {
 			return nil, nil, fmt.Errorf("extract image %s: %w", imageRef, err)
@@ -237,7 +238,7 @@ func collectFromImages(ctx context.Context, intr *interruptHandler, skip []strin
 			fmt.Fprintf(os.Stderr, "Note: %s\n", info.Notice)
 		}
 
-		fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", imageRef, platformSuffix(info.Platform))
+		fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", termsafe.Text(imageRef), platformSuffix(info.Platform))
 		release := intr.onInterrupt(cleanup)
 		var inv *inventory.Inventory
 		intr.walk(func() {

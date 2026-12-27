@@ -2,11 +2,14 @@ package cmd
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"strings"
 
 	"github.com/TITeee/heretix-cli/checker"
+	"github.com/TITeee/heretix-cli/collector"
 	"github.com/TITeee/heretix-cli/inventory"
+	"github.com/TITeee/heretix-cli/termsafe"
 	"github.com/spf13/cobra"
 )
 
@@ -26,8 +29,12 @@ to find known vulnerabilities.`,
 
 // Execute runs the root command.
 func Execute() {
+	// What collectors log names the files they read, and those names are not ours.
+	log.SetOutput(termsafe.Writer(os.Stderr))
+	collector.Progress = termsafe.Writer(os.Stderr)
+	rootCmd.SetErr(termsafe.Writer(os.Stderr))
 	if err := rootCmd.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(termsafe.Writer(os.Stderr), err)
 		os.Exit(2)
 	}
 }
@@ -108,7 +115,7 @@ func checkExitCode(r *checker.CheckResult, hasFindings, hasLocalFindings bool) i
 // wrong or stopped API.
 func explainCheckFailure(r *checker.CheckResult, apiURL string) {
 	for _, e := range r.Errors {
-		fmt.Fprintf(os.Stderr, "Error: %s\n", e)
+		fmt.Fprintf(os.Stderr, "Error: %s\n", termsafe.Text(e))
 	}
 	switch {
 	case isAuthError(r.Errors):
