@@ -36,8 +36,9 @@ func DetectManager(lookPath func(string) (string, error)) (string, error) {
 }
 
 // A package or version taken from the plan goes into a command only as an argument, but it is
-// checked all the same: what dpkg, rpm and apk allow, and nothing that starts with a hyphen.
-var safeToken = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_:~-]*$`)
+// checked all the same: what dpkg, rpm and apk allow, and nothing that starts
+// with a hyphen, or ends with one: "apt-get install name-" removes the package.
+var safeToken = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.+_:~-]*[A-Za-z0-9.+_:~])?$`)
 
 // IsSafeToken reports whether s is a plain package name or version.
 func IsSafeToken(s string) bool { return safeToken.MatchString(s) }

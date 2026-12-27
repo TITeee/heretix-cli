@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -56,8 +57,19 @@ func TestRunLogFileIsPrivateAndNamedByStartTime(t *testing.T) {
 		}
 	}
 	// A second run of the same second does not overwrite the first.
-	if _, err := OpenRunLog(filepath.Dir(log.Path()), time.Date(2026, 12, 17, 2, 15, 3, 0, time.UTC)); err == nil {
-		t.Error("opening the same log twice should fail, not overwrite")
+	// A second run in the same second has a log of its own, and the older one is pruned first.
+	second, err := OpenRunLog(filepath.Dir(log.Path()), time.Date(2026, 12, 17, 2, 15, 3, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if filepath.Base(second.Path()) != "remediate-20261217T021503Z_2.log" {
+		t.Errorf("path = %s", second.Path())
+	}
+	matches, _ := filepath.Glob(filepath.Join(filepath.Dir(log.Path()), "*.log"))
+	sort.Strings(matches)
+	if len(matches) != 2 || matches[1] != second.Path() {
+		t.Errorf("order of the logs = %v", matches)
 	}
 }
 

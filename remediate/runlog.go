@@ -1,7 +1,9 @@
 package remediate
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -37,8 +39,14 @@ func OpenRunLog(dir string, start time.Time, secrets ...string) (*RunLog, error)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("log directory: %w", err)
 	}
-	path := filepath.Join(dir, "remediate-"+start.UTC().Format("20060102T150405Z")+".log")
+	base := filepath.Join(dir, "remediate-"+start.UTC().Format("20060102T150405Z"))
+	path := base + ".log"
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	// A run that started in the same second. "_" sorts after ".", so PruneLogs still sees the order.
+	for n := 2; n < 10 && errors.Is(err, fs.ErrExist); n++ {
+		path = fmt.Sprintf("%s_%d.log", base, n)
+		f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("log file: %w", err)
 	}
