@@ -216,7 +216,9 @@ It needs an access token with the `remediate` scope (to read the plan and record
 - It only upgrades packages that are already installed, from the repositories the host already has configured. It never installs new packages or changes repositories.
 - It never restarts a service or reboots. On Debian and Ubuntu it runs `apt` with `NEEDRESTART_MODE=l` so that `needrestart` does not restart anything either. The report lists the services and the reboot you still have to arrange.
 - It must run as root, and only one run can be active at a time (lock file `/run/heretix-cli-remediate.lock`).
-- Commands are run without a shell, with arguments built by the cli. A confirmation is asked once, unless `--yes`.
+- Each package is held to its own fixed version: on RHEL-family hosts packages built from one source can carry versions of their own (`nspr` is built from `nss`). A package with no finding is updated along with the others and does not decide the result.
+- A package whose name is not a plain package name is never updated; the plan lists it as `not updated`. A step none of whose packages is installed after the update is reported as `not installed any more`, not as fixed or failed.
+- Commands are run without a shell, with arguments built by the cli, and without `HERETIX_MANAGEMENT_TOKEN` and `HERETIX_API_KEY` in their environment. A confirmation is asked once, unless `--yes`.
 
 **Log.** Every run writes a text log, `/var/log/heretix-cli/remediate-<UTC time>.log` (directory mode `0700`, file `0600`), with each command, its exit code and output, the versions before and after, and the package manager's own record: the `dnf` transaction id (undo with `dnf history undo <id>`) or the `apt` history entry. The token is never written and credentials in repository URLs are masked. Each command's output is capped at 1 MB (the start and end are kept).
 

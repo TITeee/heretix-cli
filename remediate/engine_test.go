@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,8 @@ type fakeHost struct {
 	// tx is dnf's last transaction id: an upgrade that changes something makes a new one.
 	tx    int
 	calls []Command
+	// goneAfterApply are packages an upgrade takes away (replaced by another).
+	goneAfterApply []string
 }
 
 // available answers apt-cache madison and dnf repoquery.
@@ -77,7 +80,7 @@ func (f *fakeHost) Run(_ context.Context, c Command) (Result, error) {
 		var b strings.Builder
 		for _, n := range c.Argv[4:] {
 			if p, in := f.installed[n]; in {
-				b.WriteString(n + "\t" + p.Version + "\n")
+				b.WriteString(n + "\t" + p.Version + "\tx86_64\n")
 			} else {
 				b.WriteString("package " + n + " is not installed\n")
 			}
@@ -120,6 +123,9 @@ func (f *fakeHost) apply(c Command) Result {
 		return Result{ExitCode: 1, Output: "E: Unable to locate package"}
 	}
 	changed := false
+	for _, n := range f.goneAfterApply {
+		delete(f.installed, n)
+	}
 	for _, a := range c.Argv {
 		if up, ok := f.upgrades[a]; ok {
 			if old, there := f.installed[a]; there && old != up {
@@ -440,6 +446,138 @@ func TestDnfAlreadyAtTheFixIsSkipped(t *testing.T) {
 	out, _ := e.Run(t.Context(), planOf(rpmStep("1:3.2.2-6.el9_5.1")))
 	if out.Steps[0].Status != "skipped" || out.Steps[0].Reason != "already at the fix" || h.ran("dnf upgrade") {
 		t.Errorf("step = %+v, calls %q", out.Steps[0], h.argvs())
+	}
+}
+
+// nss and nspr are built from one source, each with versions of its own.
+func nssStep() management.Step {
+	s := management.Step{Key: "nss", SourcePackage: "nss", Manager: "dnf", Packages: []string{"nspr", "nss", "nss-tools"},
+		Installed: []management.StepPackage{{Name: "nspr", Version: "4.39.0-5.el9_6"}, {Name: "nss", Version: "3.124.0-5.el9_6"}, {Name: "nss-tools", Version: "1.0-5.el9_6"}}}
+	s.Fix.Targets = []struct {
+		From    string `json:"from"`
+		Version string `json:"version"`
+	}{{From: "3.124.0-5.el9_6", Version: "0:3.124.0-8.el9_8"}, {From: "4.39.0-5.el9_6", Version: "0:4.39.0-8.el9_8"}}
+	s.Findings.Total, s.Findings.MaxSeverity = 2, "high"
+	return s
+}
+
+func nssHost() *fakeHost {
+	return &fakeHost{
+		manager:   ManagerDNF,
+		installed: map[string]Installed{"nspr": {Version: "0:4.39.0-5.el9_6"}, "nss": {Version: "0:3.124.0-5.el9_6"}, "nss-tools": {Version: "0:1.0-5.el9_6"}},
+		upgrades:  map[string]Installed{"nspr": {Version: "0:4.39.0-8.el9_8"}, "nss": {Version: "0:3.124.0-8.el9_8"}},
+	}
+}
+
+func TestEachPackageIsHeldToItsOwnFix(t *testing.T) {
+	h := nssHost()
+	out, err := newEngine(t, h).Run(t.Context(), planOf(nssStep()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := out.Steps[0]
+	if s.Result != ResultFixed || out.ExitCode() != 0 {
+		t.Errorf("step = %+v, exit %d", s, out.ExitCode())
+	}
+	want := map[string][2]string{"nspr": {"0:4.39.0-8.el9_8", ResultFixed}, "nss": {"0:3.124.0-8.el9_8", ResultFixed}, "nss-tools": {"", ResultUnchanged}}
+	for _, p := range s.Packages {
+		if want[p.Name] != [2]string{p.Needs, p.Result} {
+			t.Errorf("%s = %+v, want %v", p.Name, p, want[p.Name])
+		}
+	}
+
+	again, _ := newEngine(t, h).Run(t.Context(), planOf(nssStep()))
+	if s := again.Steps[0]; s.Status != "skipped" || s.Reason != "already at the fix" {
+		t.Errorf("second run = %+v", s)
+	}
+}
+
+func TestOnePackageBelowItsOwnFixIsNotFixed(t *testing.T) {
+	h := nssHost()
+	delete(h.upgrades, "nss")
+	h.offered = map[string][]string{"nspr": {"0:4.39.0-8.el9_8"}, "nss": {"0:3.124.0-5.el9_6"}, "nss-tools": {"0:1.0-5.el9_6"}}
+	out, _ := newEngine(t, h).Run(t.Context(), planOf(nssStep()))
+	if s := out.Steps[0]; s.Result != ResultNotFixed || out.ExitCode() != 1 {
+		t.Errorf("step = %+v, exit %d", s, out.ExitCode())
+	}
+}
+
+func TestAFixOnOfferIsFoundPerPackage(t *testing.T) {
+	// nspr is at its fix already, so only nss is asked for, whose fix is far below nspr's version.
+	h := nssHost()
+	h.installed["nspr"] = Installed{Version: "0:4.39.0-8.el9_8"}
+	out, _ := newEngine(t, h).Run(t.Context(), planOf(nssStep()))
+	if s := out.Steps[0]; s.Status != "applied" || s.Result != ResultFixed {
+		t.Errorf("step = %+v", s)
+	}
+}
+
+func TestAKernelIsHeldToTheHighestTarget(t *testing.T) {
+	s := management.Step{SourcePackage: "kernel", Manager: "dnf", Reboot: true, Installed: []management.StepPackage{{Name: "kernel-core", Version: "5.14.0-3.el9"}}}
+	s.Fix.Targets = []struct {
+		From    string `json:"from"`
+		Version string `json:"version"`
+	}{{From: "5.14.0-1.el9", Version: "5.14.0-4.el9"}, {From: "5.14.0-2.el9", Version: "5.14.0-5.el9"}}
+	if got := fixesOf(ManagerDNF, s, []string{"kernel-core"})["kernel-core"]; got != "5.14.0-5.el9" {
+		t.Errorf("fix = %q", got)
+	}
+}
+
+type rpmOutput string
+
+func (o rpmOutput) Run(context.Context, Command) (Result, error) {
+	return Result{Output: string(o)}, nil
+}
+
+func TestThePackageFurthestBehindCountsAcrossArchitectures(t *testing.T) {
+	h := &Host{Manager: ManagerDNF, Runner: rpmOutput("nspr\t0:4.39.0-8.el9_8\ti686\nnspr\t0:4.39.0-5.el9_6\tx86_64\n" +
+		"kernel-core\t0:5.14.0-1.el9\tx86_64\nkernel-core\t0:5.14.0-10.el9\tx86_64\nkernel-core\t0:5.14.0-9.el9\tx86_64\npackage gone is not installed\n")}
+	have, err := h.QueryInstalled(t.Context(), []string{"nspr", "kernel-core", "gone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(have) != 2 || have["nspr"].Version != "0:4.39.0-5.el9_6" || have["kernel-core"].Version != "0:5.14.0-10.el9" {
+		t.Errorf("installed = %+v", have)
+	}
+}
+
+func TestAStepWhosePackagesAreGoneIsNeitherFixedNorFailed(t *testing.T) {
+	h := ubuntu()
+	h.goneAfterApply = []string{"sudo"}
+	out, _ := newEngine(t, h).Run(t.Context(), planOf(debStep("sudo", []string{"sudo"}, "1.9.15p5-3ubuntu5.24.04.1", 0, "high")))
+	if s := out.Steps[0]; s.Result != ResultNotThere || out.ExitCode() != 0 {
+		t.Errorf("step = %+v, exit %d", s, out.ExitCode())
+	}
+}
+
+func TestPackagesLeftOutAreNamed(t *testing.T) {
+	h := ubuntu()
+	step := debStep("openssl", []string{"openssl", "bad;name"}, "3.0.13-0ubuntu3.5", 0, "high")
+	step.LeftOut = []string{"odd name"}
+	out, _ := newEngine(t, h).Run(t.Context(), planOf(step))
+	if got := out.Steps[0].LeftOut; !slices.Equal(got, []string{"odd name", "bad;name"}) {
+		t.Errorf("left out = %q", got)
+	}
+	for _, c := range h.argvs() {
+		if strings.Contains(c, "bad;name") {
+			t.Errorf("command names it: %s", c)
+		}
+	}
+}
+
+func TestCommandsDoNotGetTheClisOwnCredentials(t *testing.T) {
+	t.Setenv("HERETIX_MANAGEMENT_TOKEN", "hx_secret")
+	t.Setenv("HERETIX_API_KEY", "key")
+	t.Setenv("DNF_VAR_token", "repo")
+	res, err := ExecRunner{}.Run(t.Context(), Command{Argv: []string{"env"}, Env: []string{"NEEDRESTART_MODE=l"}})
+	if err != nil {
+		t.Skipf("env: %v", err)
+	}
+	if strings.Contains(res.Output, "HERETIX_MANAGEMENT_TOKEN") || strings.Contains(res.Output, "HERETIX_API_KEY") {
+		t.Error("the package manager sees heretix-cli's credentials")
+	}
+	if !strings.Contains(res.Output, "DNF_VAR_token=repo") || !strings.Contains(res.Output, "NEEDRESTART_MODE=l") {
+		t.Errorf("a variable it needs is missing:\n%s", res.Output)
 	}
 }
 

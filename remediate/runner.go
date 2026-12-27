@@ -10,6 +10,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -41,6 +43,17 @@ const MaxOutput = 1 << 20
 // ExecRunner runs a command on the host with os/exec, with no shell.
 type ExecRunner struct{}
 
+// ownSecrets are heretix-cli's own credentials, which no package manager needs. The rest of the
+// environment stays, credentials included: a dnf repository can take its own from a variable.
+var ownSecrets = []string{"HERETIX_MANAGEMENT_TOKEN", "HERETIX_API_KEY"}
+
+func withoutOwnSecrets(env []string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(ownSecrets, name)
+	})
+}
+
 // Run runs cmd. A command that cannot start (not found, not allowed) is an error; one that runs
 // and fails is a Result with its exit code.
 func (ExecRunner) Run(ctx context.Context, cmd Command) (Result, error) {
@@ -48,7 +61,7 @@ func (ExecRunner) Run(ctx context.Context, cmd Command) (Result, error) {
 		return Result{}, errors.New("empty command")
 	}
 	c := exec.CommandContext(ctx, cmd.Argv[0], cmd.Argv[1:]...)
-	c.Env = append(os.Environ(), cmd.Env...)
+	c.Env = append(withoutOwnSecrets(os.Environ()), cmd.Env...)
 	out := &cappedBuffer{limit: MaxOutput}
 	c.Stdout, c.Stderr = out, out
 	start := time.Now()

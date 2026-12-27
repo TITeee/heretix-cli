@@ -546,3 +546,12 @@ func (b *behindRunner) Run(ctx context.Context, c remediate.Command) (remediate.
 	}
 	return b.ubuntuRunner.Run(ctx, c)
 }
+
+func TestThePlanNamesWhatIsNotUpdated(t *testing.T) {
+	var out bytes.Buffer
+	printPlan(&out, &management.Plan{}, []remediate.StepResult{{SourcePackage: "nss", Status: "ready", LeftOut: []string{"odd\x1b[31m name"},
+		Packages: []remediate.PackageResult{{Name: "nspr", Before: "4.39"}, {Name: "nss", Before: "3.1", Needs: "3.2"}}}})
+	if got := out.String(); !strings.Contains(got, `not a plain package name: "odd\x1b[31m name"`) || !strings.Contains(got, "3.1 -> 3.2") {
+		t.Errorf("plan:\n%s", got)
+	}
+}

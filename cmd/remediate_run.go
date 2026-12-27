@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -419,9 +420,11 @@ func printPlan(w io.Writer, plan *management.Plan, steps []remediate.StepResult)
 	for i, s := range steps {
 		var change string
 		if len(s.Packages) > 0 {
-			change = s.Packages[0].Before
-			if s.Packages[0].Needs != "" {
-				change += " -> " + s.Packages[0].Needs
+			// One package stands for the step: the first that is not at the version it has to reach.
+			p := s.Packages[max(0, slices.IndexFunc(s.Packages, func(p remediate.PackageResult) bool { return p.Needs != "" && p.Needs != p.Before }))]
+			change = p.Before
+			if p.Needs != "" {
+				change += " -> " + p.Needs
 			}
 		}
 		kev := ""
@@ -437,6 +440,10 @@ func printPlan(w io.Writer, plan *management.Plan, steps []remediate.StepResult)
 		}
 		fmt.Fprintf(w, "  %-3d %-22s %-46s %-12s %-7s %s\n", i+1, truncate(s.SourcePackage, 22), truncate(change, 46),
 			fmt.Sprintf("%d%s", s.Findings.Total, kev), map[bool]string{true: "yes", false: "no"}[s.Reboot], note)
+		if len(s.LeftOut) > 0 {
+			// Quoted: a name that is not a plain one can hold anything, terminal codes included.
+			fmt.Fprintf(w, "      not updated, not a plain package name: %s\n", strings.Trim(fmt.Sprintf("%q", s.LeftOut), "[]"))
+		}
 	}
 	if n := plan.NotApplied; n.Dependencies+n.Products+n.NoFix > 0 {
 		fmt.Fprintf(w, "  Not an OS update here: %d dependency change(s), %d product(s), %d finding group(s) with no fix: see the Remediation tab or its Markdown plan.\n", n.Dependencies, n.Products, n.NoFix)
@@ -475,7 +482,7 @@ func printReport(w io.Writer, r *remediateResult, out *remediate.Outcome) {
 			if s.Status != "applied" && s.Status != "failed" {
 				continue
 			}
-			word := map[string]string{remediate.ResultFixed: "fixed", remediate.ResultUpdated: "updated", remediate.ResultNotFixed: "NOT FIXED"}[s.Result]
+			word := map[string]string{remediate.ResultFixed: "fixed", remediate.ResultUpdated: "updated", remediate.ResultNotFixed: "NOT FIXED", remediate.ResultNotThere: "not installed any more"}[s.Result]
 			fmt.Fprintf(w, "  %-22s %s", truncate(s.SourcePackage, 22), word)
 			if s.Status == "failed" {
 				fmt.Fprintf(w, "  (%s)", s.Reason)

@@ -58,7 +58,8 @@ type Host struct {
 
 // QueryInstalled reads which of the packages are installed, and at which version. A package that
 // is not installed is left out of the answer. When a package has several versions installed (a
-// kernel), the newest is the one that counts.
+// kernel), the newest is the one that counts; when it is there for several architectures, the one
+// furthest behind, since each of them has to reach the fix.
 func (h *Host) QueryInstalled(ctx context.Context, names []string) (map[string]Installed, error) {
 	if len(names) == 0 {
 		return map[string]Installed{}, nil
@@ -68,7 +69,7 @@ func (h *Host) QueryInstalled(ctx context.Context, names []string) (map[string]I
 	case ManagerAPT:
 		cmd = Command{Argv: append([]string{"dpkg-query", "-W", "-f", "${Package}\t${db:Status-Abbrev}\t${Version}\t${source:Version}\n"}, names...)}
 	case ManagerDNF:
-		cmd = Command{Argv: append([]string{"rpm", "-q", "--qf", "%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\n"}, names...)}
+		cmd = Command{Argv: append([]string{"rpm", "-q", "--qf", "%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\n"}, names...)}
 	default:
 		return nil, fmt.Errorf("package manager %q is not supported", h.Manager)
 	}
@@ -78,6 +79,7 @@ func (h *Host) QueryInstalled(ctx context.Context, names []string) (map[string]I
 	}
 	// dpkg-query and rpm exit non-zero when one of the names is not installed, and still print the rest.
 	out := map[string]Installed{}
+	newest := map[string]map[string]string{} // rpm: name, architecture
 	for _, line := range strings.Split(res.Output, "\n") {
 		f := strings.Split(strings.TrimRight(line, "\r"), "\t")
 		switch h.Manager {
@@ -91,13 +93,22 @@ func (h *Host) QueryInstalled(ctx context.Context, names []string) (map[string]I
 			}
 			out[f[0]] = Installed{Version: f[2], SourceVersion: src}
 		case ManagerDNF:
-			if len(f) != 2 {
+			if len(f) != 3 {
 				continue
 			}
-			if old, ok := out[f[0]]; ok && CompareRPM(old.Version, f[1]) >= 0 {
-				continue
+			if newest[f[0]] == nil {
+				newest[f[0]] = map[string]string{}
 			}
-			out[f[0]] = Installed{Version: f[1], SourceVersion: f[1]}
+			if old, ok := newest[f[0]][f[2]]; !ok || CompareRPM(f[1], old) > 0 {
+				newest[f[0]][f[2]] = f[1]
+			}
+		}
+	}
+	for name, byArch := range newest {
+		for _, v := range byArch {
+			if have, ok := out[name]; !ok || CompareRPM(v, have.Version) < 0 {
+				out[name] = Installed{Version: v, SourceVersion: v}
+			}
 		}
 	}
 	return out, nil

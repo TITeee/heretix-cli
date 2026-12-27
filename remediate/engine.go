@@ -50,11 +50,11 @@ func (f Filter) Reason(s management.Step) string {
 
 // Package results of the check after an update.
 const (
-	ResultFixed     = "fixed"     // at or above the version the fix needs
-	ResultNotFixed  = "not-fixed" // still below it
-	ResultUpdated   = "updated"   // changed, with no version to judge it by (a kernel's metapackage)
-	ResultUnchanged = "unchanged" // did not change, with no version to judge it by
-	ResultNotThere  = "not-installed"
+	ResultFixed     = "fixed"         // at or above the version the fix needs
+	ResultNotFixed  = "not-fixed"     // still below it
+	ResultUpdated   = "updated"       // changed, with no version to judge it by (a kernel's metapackage)
+	ResultUnchanged = "unchanged"     // did not change, with no version to judge it by
+	ResultNotThere  = "not-installed" // gone since: removed, or replaced by a package of another name
 )
 
 // PackageResult is one package's part of a step: what it was, what it is, what it had to reach.
@@ -81,7 +81,10 @@ type StepResult struct {
 	Reason   string          `json:"reason,omitempty"`
 	Packages []PackageResult `json:"packages,omitempty"`
 	Checks   []string        `json:"checks,omitempty"`
-	// Result is "fixed" when every package is, "not-fixed" or "updated" otherwise; set after an apply.
+	// LeftOut are packages of the step that are never updated: their names are not plain package names.
+	LeftOut []string `json:"leftOut,omitempty"`
+	// Result is "fixed" when every package that has a version to reach is at it, "not-installed" when
+	// none of the packages is there any more, "not-fixed" or "updated" otherwise; set after an apply.
 	Result string `json:"result,omitempty"`
 	// Record says where the package manager recorded the change (dnf transaction, apt history).
 	Record string `json:"record,omitempty"`
@@ -89,7 +92,7 @@ type StepResult struct {
 	// anything changes; nil when the step is not to be applied.
 	Rollback *StepRollback `json:"rollback,omitempty"`
 
-	fix  string
+	fix  map[string]string // the version each package must reach; none for one the plan names none for
 	pkgs []string
 	txID string
 	inst map[string]Installed
@@ -191,9 +194,12 @@ func (e *Engine) Evaluate(ctx context.Context, plan *management.Plan) ([]StepRes
 			continue
 		}
 		var names []string
+		r.LeftOut = slices.Clone(s.LeftOut)
 		for _, n := range s.Packages {
 			if IsSafeToken(n) {
 				names = append(names, n)
+			} else if !slices.Contains(r.LeftOut, n) {
+				r.LeftOut = append(r.LeftOut, n)
 			}
 		}
 		if len(names) == 0 {
@@ -208,17 +214,20 @@ func (e *Engine) Evaluate(ctx context.Context, plan *management.Plan) ([]StepRes
 			skip("none of its packages is installed any more")
 			continue
 		}
-		r.fix = fixOf(e.Host.Manager, s)
+		r.fix = fixesOf(e.Host.Manager, s, sortedKeys(have))
 		r.inst = have
+		below := false
 		for _, n := range sortedKeys(have) {
-			p := have[n]
-			shown := p.Version
-			r.Packages = append(r.Packages, PackageResult{Name: n, Before: shown, Needs: r.fix})
-			if r.fix == "" || e.Host.older(p, r.fix) {
+			p, fix := have[n], r.fix[n]
+			r.Packages = append(r.Packages, PackageResult{Name: n, Before: p.Version, Needs: fix})
+			if fix == "" || e.Host.older(p, fix) {
 				r.pkgs = append(r.pkgs, n)
+				below = below || fix != ""
 			}
 		}
-		if len(r.pkgs) == 0 {
+		// A package with no version to reach goes along with the others; it is no reason to update.
+		if len(r.pkgs) == 0 || (len(r.fix) > 0 && !below) {
+			r.pkgs = nil
 			skip("already at the fix")
 			continue
 		}
@@ -228,22 +237,48 @@ func (e *Engine) Evaluate(ctx context.Context, plan *management.Plan) ([]StepRes
 	return out, nil
 }
 
-// fixOf is the version a step's packages must reach: Debian and Ubuntu name a source version; the
-// rest the highest version among the targets. "" when the plan names none (a kernel's metapackage).
-func fixOf(manager string, s management.Step) string {
+// fixesOf is the version each of the packages must reach, empty when the plan names none (a
+// kernel's metapackage). Debian and Ubuntu name one source version for all. Elsewhere the plan says
+// which installed version goes to which, and binaries of one source can carry versions of their own
+// (nspr 4.39.0 is built from nss 3.124.0): each package gets the target of the version the plan has
+// it at, and one whose version is in no target has no finding, so nothing to reach.
+func fixesOf(manager string, s management.Step, names []string) map[string]string {
+	fixes := map[string]string{}
 	if manager == ManagerAPT {
 		if s.Fix.DebSourceVersion != nil && IsSafeToken(*s.Fix.DebSourceVersion) {
-			return *s.Fix.DebSourceVersion
+			for _, n := range names {
+				fixes[n] = *s.Fix.DebSourceVersion
+			}
 		}
-		return ""
+		return fixes
 	}
-	best := ""
-	for _, t := range s.Fix.Targets {
-		if IsSafeToken(t.Version) && (best == "" || CompareRPM(t.Version, best) > 0) {
-			best = t.Version
+	planned := map[string]string{}
+	for _, p := range s.Installed {
+		planned[p.Name] = p.Version
+	}
+	highest := func(from string) string {
+		best := ""
+		for _, t := range s.Fix.Targets {
+			if from != "" && CompareRPM(t.From, from) != 0 {
+				continue
+			}
+			if IsSafeToken(t.Version) && (best == "" || CompareRPM(t.Version, best) > 0) {
+				best = t.Version
+			}
+		}
+		return best
+	}
+	for _, n := range names {
+		from := planned[n]
+		// Several kernels are installed at once, and the plan names one of their versions.
+		if s.Reboot {
+			from = ""
+		}
+		if v := highest(from); v != "" {
+			fixes[n] = v
 		}
 	}
-	return best
+	return fixes
 }
 
 func (e *Engine) run(ctx context.Context, o *Outcome, cmd Command, label string) (Result, error) {
@@ -440,9 +475,12 @@ func (e *Engine) fixOnOffer(s *StepResult, offered map[string]map[string]bool) (
 			continue
 		}
 		shown = append(shown, name+" "+newest)
-		p := s.inst[name]
+		p, fix := s.inst[name], s.fix[name]
 		switch {
-		case s.fix == "":
+		case fix == "" && len(s.fix) > 0:
+			// It only goes along: what is on offer for it says nothing about the fix.
+			shown = shown[:len(shown)-1]
+		case fix == "":
 			if e.compare(newest, p.Version) > 0 {
 				return "", true
 			}
@@ -451,7 +489,7 @@ func (e *Engine) fixOnOffer(s *StepResult, offered map[string]map[string]bool) (
 				return "", true
 			}
 		default:
-			if e.compare(newest, s.fix) >= 0 {
+			if e.compare(newest, fix) >= 0 {
 				return "", true
 			}
 		}
@@ -503,31 +541,37 @@ func (e *Engine) verify(ctx context.Context, o *Outcome) {
 			e.Log.Raw("%s: could not read the installed versions: %v", s.SourcePackage, err)
 			continue
 		}
-		fixed := true
+		fixed, there := true, false
 		for j := range s.Packages {
 			p := &s.Packages[j]
 			now, ok := have[p.Name]
 			if !ok {
 				p.Result = ResultNotThere
+				e.Log.Raw("  %-28s %s -> not installed any more", p.Name, p.Before)
 				continue
 			}
+			there = true
 			p.After = now.Version
-			switch {
-			case s.fix != "" && !e.Host.older(now, s.fix):
+			switch fix := s.fix[p.Name]; {
+			case fix != "" && !e.Host.older(now, fix):
 				p.Result = ResultFixed
-			case s.fix != "":
+			case fix != "":
 				p.Result, fixed = ResultNotFixed, false
 			case now.Version != p.Before:
 				p.Result = ResultUpdated
 			default:
-				p.Result, fixed = ResultUnchanged, false
+				p.Result = ResultUnchanged
+				// Beside packages that are judged it only went along.
+				fixed = fixed && len(s.fix) > 0
 			}
 			e.Log.Raw("  %-28s %s -> %s   %s", p.Name, p.Before, p.After, p.Result)
 		}
 		switch {
 		case s.Status == "failed":
 			s.Result = ResultNotFixed
-		case fixed && s.fix != "":
+		case !there:
+			s.Result = ResultNotThere
+		case fixed && len(s.fix) > 0:
 			s.Result = ResultFixed
 		case fixed:
 			s.Result = ResultUpdated
