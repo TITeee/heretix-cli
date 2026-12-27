@@ -170,7 +170,6 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 	inv := inventory.New(hostname, osInfo)
 
 	var allPkgs, programs []inventory.Package
-	collectorErrors := 0
 	activeCollectors := 0
 
 	var toRun []Collector
@@ -195,7 +194,7 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 		elapsed := time.Since(start).Round(100 * time.Millisecond)
 		if err != nil {
 			log.Printf("Warning: %s collector failed after %s: %v", c.Name(), elapsed, err)
-			collectorErrors++
+			inv.FailedCollectors = append(inv.FailedCollectors, c.Name())
 			continue
 		}
 		pkgs, listed := splitPrograms(pkgs)
@@ -214,7 +213,7 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 	// subtracting those would make this go negative and misfire on every run.
 	// The > 0 guard also means an intentional "skip everything" isn't treated as
 	// a failure: 0 ran, 0 failed, nothing to warn about.
-	if activeCollectors > 0 && collectorErrors >= activeCollectors {
+	if activeCollectors > 0 && len(inv.FailedCollectors) >= activeCollectors {
 		return nil, fmt.Errorf("all collectors failed")
 	}
 	// Skipping everything is allowed, but the SBOM is then empty, which is easy to

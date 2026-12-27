@@ -95,6 +95,9 @@ func runCollect(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	// From here on an error is not about the flags: Execute prints it, once and without the usage.
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+
 	if collectImage != "" {
 		return runCollectWithImage(skip)
 	}
@@ -125,7 +128,7 @@ func runCollect(cmd *cobra.Command, args []string) error {
 
 	fmt.Fprintf(os.Stderr, "Collected %d packages -> %s\n", len(inv.Packages), out)
 	noteInstalledPrograms(inv)
-	return nil
+	return incompleteSBOM(inv, out)
 }
 
 func runCollectWithImage(skip []string) error {
@@ -173,6 +176,8 @@ func runCollectWithImage(skip []string) error {
 			combinedInv = inv
 			primaryDigest = info.Digest
 			primaryPlatform = info.Platform
+		} else {
+			combinedInv.FailedCollectors = append(combinedInv.FailedCollectors, inv.FailedCollectors...)
 		}
 		allPkgs = append(allPkgs, inv.Packages...)
 	}
@@ -193,7 +198,7 @@ func runCollectWithImage(skip []string) error {
 	}
 
 	fmt.Fprintf(os.Stderr, "Collected %d packages -> %s\n", len(combinedInv.Packages), out)
-	return nil
+	return incompleteSBOM(combinedInv, out)
 }
 
 // resolveOutputPath determines the output file path using the following priority:

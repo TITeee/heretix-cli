@@ -150,6 +150,9 @@ func runScan(cmd *cobra.Command, args []string) error {
 		os.Exit(2)
 	}
 
+	if failed := failedCollectors(inv); failed != "" {
+		fmt.Fprintf(os.Stderr, "Warning: the results are incomplete. Reading %s failed (see above); any findings in those packages are missing, so the exit code is 2.\n", failed)
+	}
 	if w := incompleteWarning(result); w != "" {
 		fmt.Fprintln(os.Stderr, w)
 	}
@@ -182,7 +185,11 @@ func runScan(cmd *cobra.Command, args []string) error {
 	// Must respect --runtime-only the same way the table does -- otherwise a
 	// build could fail over a kernel-header CVE that --runtime-only was asked
 	// to ignore.
-	if code := checkExitCode(result, report.HasFindings(inv, result, reportOpts), len(localFindings) > 0); code != 0 {
+	code := checkExitCode(result, report.HasFindings(inv, result, reportOpts), len(localFindings) > 0)
+	if len(inv.FailedCollectors) > 0 {
+		code = 2
+	}
+	if code != 0 {
 		os.Exit(code)
 	}
 	return nil
@@ -248,6 +255,8 @@ func collectFromImages(ctx context.Context, intr *interruptHandler, skip []strin
 
 		if combinedInv == nil {
 			combinedInv = inv
+		} else {
+			combinedInv.FailedCollectors = append(combinedInv.FailedCollectors, inv.FailedCollectors...)
 		}
 		allPkgs = append(allPkgs, inv.Packages...)
 	}

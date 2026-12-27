@@ -152,6 +152,9 @@ type Inventory struct {
 	// ImagePlatform is the platform of the image that was read ("linux/arm64"), set when
 	// Type == "docker_image" and the image says which it is for.
 	ImagePlatform string `json:"imagePlatform,omitempty"`
+	// FailedCollectors are the sources that could not be read ("rpm"): their
+	// packages are missing from Packages.
+	FailedCollectors []string `json:"-"`
 }
 
 // New creates an Inventory with metadata populated.

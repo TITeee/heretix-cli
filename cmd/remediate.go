@@ -201,6 +201,10 @@ func refreshHost(ctx context.Context, client *management.Client, hostname string
 	if err != nil {
 		return nil, fmt.Errorf("collection failed: %w", err)
 	}
+	// Uploaded, it would replace the inventory of this host with one that lacks a source.
+	if failed := failedCollectors(inv); failed != "" {
+		return nil, fmt.Errorf("collection failed: %s could not be read, so nothing was uploaded", failed)
+	}
 	if err := applyRuntimeFacts(inv, scanPath, "on", false); err != nil {
 		return nil, err
 	}

@@ -178,3 +178,34 @@ func TestCollectAllWithNothingLeft(t *testing.T) {
 		t.Errorf("got %d packages, want none", len(inv.Packages))
 	}
 }
+
+// A source that cannot be read must not pass for a system without its packages.
+func TestCollectAllNamesTheSourceThatFailed(t *testing.T) {
+	root := t.TempDir()
+	db := filepath.Join(root, "var", "lib", "rpm", "Packages")
+	if err := os.MkdirAll(filepath.Dir(db), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(db, []byte("not a database"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "requirements.txt"), []byte("requests==2.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	inv, err := CollectAll(root, nil, false, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.FailedCollectors) != 1 || inv.FailedCollectors[0] != "rpm" {
+		t.Errorf("failed = %v, want [rpm]", inv.FailedCollectors)
+	}
+	if len(inv.Packages) != 1 {
+		t.Errorf("%d packages, want the one that could be read", len(inv.Packages))
+	}
+
+	inv, err = CollectAll(root, []string{"rpm"}, false, true, nil)
+	if err != nil || len(inv.FailedCollectors) != 0 {
+		t.Errorf("a skipped source counts as failed: %v (err %v)", inv.FailedCollectors, err)
+	}
+}
