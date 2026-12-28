@@ -101,7 +101,7 @@ func (d *MaliciousInstallDetector) Detect(scanPath string, verbose bool, progres
 			return nil
 		}
 		if entry.IsDir() {
-			if skipMaliciousInstallDirs[entry.Name()] || d.shouldSkipDir(path) {
+			if path != scanPath && (skipMaliciousInstallDirs[entry.Name()] || d.shouldSkipDir(path)) {
 				return filepath.SkipDir
 			}
 			return nil

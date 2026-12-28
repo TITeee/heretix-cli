@@ -58,11 +58,7 @@ func (c *WordPressCollector) Collect(scanPath string, verbose bool, isContainer 
 		if err != nil || !d.IsDir() {
 			return nil
 		}
-		switch d.Name() {
-		case ".git", "node_modules":
-			return fs.SkipDir
-		}
-		if skipWalkDir(path, scanPath) {
+		if path != scanPath && (d.Name() == ".git" || d.Name() == "node_modules" || skipWalkDir(path, scanPath)) {
 			return fs.SkipDir
 		}
 		if d.Name() != "wp-includes" {

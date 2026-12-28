@@ -1,6 +1,7 @@
 package detector
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -228,5 +229,39 @@ func TestRunAllReportsFailedDetectors(t *testing.T) {
 		if !strings.Contains(err.Error(), name+": ") {
 			t.Errorf("error %q should name %s", err, name)
 		}
+	}
+}
+
+// The scan path is checked whatever it is called; the names are left out below it.
+func TestScanPathWithAnExcludedName(t *testing.T) {
+	for _, name := range []string{"vendor", "node_modules", "testdata"} {
+		base := t.TempDir()
+		if err := os.CopyFS(filepath.Join(base, name), os.DirFS("testdata/malicious")); err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range newTestDetectors() {
+			want := len(detect(t, d, "testdata/malicious"))
+			if got := len(detect(t, d, filepath.Join(base, name))); got != want {
+				t.Errorf("%s: scan path %s gave %d findings, want %d", d.Name(), name, got, want)
+			}
+			// malicious-install reads node_modules on purpose.
+			if got := len(detect(t, d, base)); got != 0 && !(d.Name() == "malicious-install" && name == "node_modules") {
+				t.Errorf("%s: %s below the scan path gave %d findings, want none", d.Name(), name, got)
+			}
+		}
+	}
+}
+
+func TestScanPathInsideASkippedTree(t *testing.T) {
+	inside := buildBaseDetector("/usr/lib/python3/app", false, false)
+	if inside.shouldSkipDir("/usr/lib/python3/app/src") {
+		t.Error("a directory below a scan path in /usr/lib/python3 is left out")
+	}
+	if !inside.shouldSkipDir("/usr/local/lib/python3.12") {
+		t.Error("the other tree should still be left out")
+	}
+	host := buildBaseDetector("/", false, false)
+	if !host.shouldSkipDir("/usr/lib/python3") || !host.shouldSkipDir("/tmp") {
+		t.Error("a host scan should leave out /usr/lib/python3 and /tmp")
 	}
 }

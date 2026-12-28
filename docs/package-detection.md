@@ -34,7 +34,7 @@ How `collect` finds packages in each ecosystem, and how it tags packages that ar
 - **Maven**: you get the dependencies written in `pom.xml` with a version. Those they bring in, and those whose version comes from a parent or a BOM, are missing.
 - **Bundler**: gems of groups left out at install time (`BUNDLE_WITHOUT`) are reported like any other gem.
 
-Every collector skips directories named `testdata` below the scan path: they hold test fixtures (the Go toolchain never builds them, and the local security checks skip them too), so a manifest there is not a real dependency. A `testdata` directory given as `--scan-path` itself is still scanned.
+Every collector skips directories named `testdata` below the scan path: they hold test fixtures (the Go toolchain never builds them, and the local security checks skip them too), so a manifest there is not a real dependency. The `--scan-path` itself is always scanned, whatever it is called: `testdata`, or a name one collector leaves out below it, such as `node_modules`, `target`, `build` or `vendor`.
 
 On a Windows host scanning a whole drive (the default `--scan-path`, `C:\`), the file-based collectors also skip the drive's `Windows`, `$Recycle.Bin` and `System Volume Information` directories. They hold the OS and its bookkeeping, not installed applications, and walking them made a default scan take far longer; the OS itself comes from the `windows` collector, which reads the registry. A `--scan-path` below the drive root is walked in full.
 

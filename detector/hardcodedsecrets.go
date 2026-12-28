@@ -104,7 +104,7 @@ func (d *HardcodedSecretsDetector) Detect(scanPath string, verbose bool, progres
 			return nil
 		}
 		if entry.IsDir() {
-			if secretSkipDirs[entry.Name()] || d.shouldSkipDir(path) {
+			if path != scanPath && (secretSkipDirs[entry.Name()] || d.shouldSkipDir(path)) {
 				return filepath.SkipDir
 			}
 			return nil

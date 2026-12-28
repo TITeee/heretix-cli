@@ -11,6 +11,10 @@ import (
 // skipWalkDir reports whether a collector's directory walk should leave a
 // directory out: a testdata directory, or Windows' own system directories on
 // a whole-drive Windows scan.
+//
+// The directories a walk leaves out by name (node_modules, target, ...) are left
+// out below the scan path only: the scan path itself was asked for by name, and
+// /srv/build may hold a project like any other directory.
 func skipWalkDir(path, scanPath string) bool {
 	return isTestdataDir(path, scanPath) || isWindowsSystemDir(runtime.GOOS, path, scanPath)
 }

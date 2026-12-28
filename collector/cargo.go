@@ -26,7 +26,7 @@ func (c *CargoCollector) Collect(scanPath string, verbose bool, isContainer bool
 			return nil
 		}
 		if d.IsDir() {
-			if d.Name() == "target" || d.Name() == ".git" || isCargoRegistryDir(path) || skipWalkDir(path, scanPath) {
+			if path != scanPath && (d.Name() == "target" || d.Name() == ".git" || isCargoRegistryDir(path) || skipWalkDir(path, scanPath)) {
 				return fs.SkipDir
 			}
 			return nil

@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -83,6 +84,8 @@ func buildBaseDetector(scanPath string, isContainer bool, checkRegistry bool) ba
 			"/usr/lib/python",
 		}
 	}
+	// A scan path inside one of these trees was asked for, so the tree is not left out.
+	prefixes = slices.DeleteFunc(prefixes, func(p string) bool { return strings.HasPrefix(scanPath, p) })
 	return baseDetector{absSkipPaths: abs, prefixSkipPaths: prefixes, checkRegistry: checkRegistry}
 }
 

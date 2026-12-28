@@ -39,7 +39,7 @@ func (d *LockFileIntegrityDetector) Detect(scanPath string, verbose bool, progre
 			return nil
 		}
 		if entry.IsDir() {
-			if lockfileSkipDirs[entry.Name()] || d.shouldSkipDir(path) {
+			if path != scanPath && (lockfileSkipDirs[entry.Name()] || d.shouldSkipDir(path)) {
 				return filepath.SkipDir
 			}
 			return nil

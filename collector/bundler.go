@@ -28,7 +28,7 @@ func (c *BundlerCollector) Collect(scanPath string, verbose bool, isContainer bo
 			return nil
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" || isBundlerVendorDir(path) || skipWalkDir(path, scanPath) {
+			if path != scanPath && (d.Name() == ".git" || isBundlerVendorDir(path) || skipWalkDir(path, scanPath)) {
 				return fs.SkipDir
 			}
 			return nil

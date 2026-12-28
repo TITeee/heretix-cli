@@ -4,7 +4,7 @@
 
 The `detect` command, and `scan` with `--local-checks`, run five local checks that require no network access.
 
-**Automatic skip paths** — irrelevant directories are skipped to avoid false positives and unnecessary I/O:
+**Automatic skip paths** — irrelevant directories are skipped to avoid false positives and unnecessary I/O (below the scan path only: `--scan-path /srv/vendor` or `/tmp` scans that directory):
 
 - **Host scan**: `/proc`, `/sys`, `/dev`, `/boot`, `/run`, `/tmp`, `/var/lib/docker`, `/var/lib/containerd`, `/var/lib/kubelet`, `/usr/src`, `/usr/local/lib/python*`, `/usr/lib/python*`
 - **Docker image scan** (`--image`), a separate list: `/proc`, `/sys`, `/dev`, `/boot`, `/run`, `/tmp`, `/usr/share`, `/usr/lib/locale`, `/usr/lib/python*`, `/usr/lib/node_modules`, `/var/cache`, `/var/lib/apt`, `/var/lib/dpkg`. Unlike a host scan, `/usr/src` and `/usr/local/lib/python*` are scanned

@@ -76,11 +76,7 @@ func (c *RuntimesCollector) Collect(scanPath string, verbose bool, isContainer b
 			return nil
 		}
 		if d.IsDir() {
-			switch d.Name() {
-			case ".git", "node_modules":
-				return fs.SkipDir
-			}
-			if skipWalkDir(path, scanPath) {
+			if path != scanPath && (d.Name() == ".git" || d.Name() == "node_modules" || skipWalkDir(path, scanPath)) {
 				return fs.SkipDir
 			}
 			return nil

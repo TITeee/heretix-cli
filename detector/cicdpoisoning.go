@@ -89,7 +89,7 @@ func (d *CICDPoisoningDetector) Detect(scanPath string, verbose bool, progress *
 			return nil
 		}
 		if entry.IsDir() {
-			if cicdSkipDirs[entry.Name()] || d.shouldSkipDir(path) {
+			if path != scanPath && (cicdSkipDirs[entry.Name()] || d.shouldSkipDir(path)) {
 				return filepath.SkipDir
 			}
 			return nil

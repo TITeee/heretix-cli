@@ -102,7 +102,7 @@ func (d *DepConfusionDetector) Detect(scanPath string, verbose bool, progress *a
 			return nil
 		}
 		if entry.IsDir() {
-			if skipDirs[entry.Name()] || d.shouldSkipDir(path) {
+			if path != scanPath && (skipDirs[entry.Name()] || d.shouldSkipDir(path)) {
 				return filepath.SkipDir
 			}
 			return nil

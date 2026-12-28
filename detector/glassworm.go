@@ -97,7 +97,7 @@ func (d *GlassWormDetector) Detect(scanPath string, verbose bool, progress *atom
 			return nil // skip unreadable paths
 		}
 		if entry.IsDir() {
-			if skipDirs[entry.Name()] || d.shouldSkipDir(path) {
+			if path != scanPath && (skipDirs[entry.Name()] || d.shouldSkipDir(path)) {
 				return filepath.SkipDir
 			}
 			return nil
