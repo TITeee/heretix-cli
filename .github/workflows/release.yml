@@ -10,6 +10,8 @@ on:
         description: "Existing tag to (re-)build and publish, e.g. v0.2.0 -- lets the pipeline itself be verified without cutting a new release"
         required: true
 
+# The actions are pinned to a commit: this workflow can publish, and a tag such as v4 can be
+# moved to other code. Dependabot (.github/dependabot.yml) proposes the updates.
 permissions:
   contents: write
   id-token: write # for cosign's keyless (Sigstore OIDC) signing
@@ -18,18 +20,18 @@ jobs:
   goreleaser:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ inputs.tag || github.ref }}
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
-      - uses: sigstore/cosign-installer@v3
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
 
-      - uses: goreleaser/goreleaser-action@v6
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
         with:
           distribution: goreleaser
           version: "~> v2"
