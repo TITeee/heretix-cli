@@ -63,7 +63,7 @@ func init() {
 	scanCmd.Flags().StringVar(&scanFormat, "format", "table", "Output format: table / json")
 	scanCmd.Flags().Float64Var(&scanSeverity, "severity", 0.0, "Minimum CVSS score threshold")
 	scanCmd.Flags().IntVar(&scanConcurrency, "concurrency", checker.DefaultConcurrency, "Concurrent batch searches (heretix-api runs 2 at once by default; more wait and retry)")
-	scanCmd.Flags().StringVar(&scanTimeout, "timeout", "30s", "Per-request timeout")
+	scanCmd.Flags().StringVar(&scanTimeout, "timeout", "5m", "Per-request timeout")
 	scanCmd.Flags().BoolVar(&scanVerbose, "verbose", false, "Enable verbose logging")
 	scanCmd.Flags().StringVar(&scanImage, "image", "", "Docker image to scan (e.g. nginx:latest, registry.example.com/app:v1)")
 	scanCmd.Flags().StringVar(&scanPlatform, "platform", "", "Platform of the image to scan, e.g. linux/amd64 or linux/arm64 (default: the Docker daemon's image as it is, linux/amd64 from a registry)")

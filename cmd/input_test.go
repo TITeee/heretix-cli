@@ -7,8 +7,11 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/TITeee/heretix-cli/checker"
 )
 
 func TestResolveScanPath(t *testing.T) {
@@ -122,5 +125,14 @@ func TestDetectExitCode(t *testing.T) {
 	}
 	if w := localChecksWarning(failed); !strings.Contains(w, "glassworm: x; dep-confusion: y") {
 		t.Errorf("warning %q should name both checks on one line", w)
+	}
+}
+
+func TestTimeoutDefaultsAgree(t *testing.T) {
+	for name, c := range map[string]*cobra.Command{"check": checkCmd, "scan": scanCmd} {
+		got, err := time.ParseDuration(c.Flags().Lookup("timeout").DefValue)
+		if err != nil || got != checker.DefaultTimeout {
+			t.Errorf("%s --timeout default = %v, %v; want %v", name, got, err, checker.DefaultTimeout)
+		}
 	}
 }

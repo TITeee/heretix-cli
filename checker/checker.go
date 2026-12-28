@@ -187,7 +187,7 @@ func Check(ctx context.Context, inv *inventory.Inventory, opts Options) (*CheckR
 		opts.Concurrency = DefaultConcurrency
 	}
 	if opts.Timeout <= 0 {
-		opts.Timeout = 30 * time.Second
+		opts.Timeout = DefaultTimeout
 	}
 
 	client := &http.Client{
@@ -345,6 +345,11 @@ func sendBatch(ctx context.Context, client *http.Client, apiURL, apiKey string, 
 // isn't given: heretix-api runs at most two at once by default and refuses the
 // rest with 429, so asking for more only makes the extra ones wait and retry.
 const DefaultConcurrency = 2
+
+// DefaultTimeout is how long one batch search may take when --timeout isn't given. A
+// batch heretix-api answers in seconds can take minutes once its database has dropped
+// out of the OS cache, and one that is given up leaves 1,000 packages unchecked.
+const DefaultTimeout = 5 * time.Minute
 
 const (
 	maxBatchAttempts = 5 // the first try plus four retries

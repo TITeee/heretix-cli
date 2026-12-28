@@ -43,7 +43,7 @@ func init() {
 	checkCmd.Flags().StringVar(&checkFormat, "format", "table", "Output format: table / json")
 	checkCmd.Flags().Float64Var(&checkSeverity, "severity", 0.0, "Minimum CVSS score threshold")
 	checkCmd.Flags().IntVar(&checkConcurrency, "concurrency", checker.DefaultConcurrency, "Concurrent batch searches (heretix-api runs 2 at once by default; more wait and retry)")
-	checkCmd.Flags().StringVar(&checkTimeout, "timeout", "30s", "Per-request timeout")
+	checkCmd.Flags().StringVar(&checkTimeout, "timeout", "5m", "Per-request timeout")
 	checkCmd.Flags().BoolVar(&checkVerbose, "verbose", false, "Enable verbose logging")
 	checkCmd.Flags().BoolVar(&checkRuntimeOnly, "runtime-only", false, "Report only runtime packages (hide kernel headers and build toolchain findings)")
 	rootCmd.AddCommand(checkCmd)

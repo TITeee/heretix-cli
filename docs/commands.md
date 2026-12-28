@@ -72,7 +72,7 @@ heretix-cli check sbom.json --format json > results.json
 | `--format` | `table` | Output format: `table` / `json` |
 | `--severity` | `0.0` | Minimum CVSS score threshold. A vulnerability with a severity rating but no CVSS score is kept if its rating could reach the threshold (CRITICAL up to 10.0, HIGH up to 8.9, MEDIUM up to 6.9, LOW up to 3.9) |
 | `--concurrency` | `2` | Batch searches sent at once (1,000 packages each). heretix-api runs 2 at once by default and refuses the rest with 429, so a higher value only makes the extra ones wait; raise it together with `BATCH_SEARCH_MAX_CONCURRENT` on heretix-api |
-| `--timeout` | `30s` | Per-request timeout |
+| `--timeout` | `5m` | Per-request timeout. A search that takes seconds can take minutes when heretix-api's database has to read from disk |
 | `--runtime-only` | `false` | Report only runtime packages (hide kernel header and build toolchain findings) |
 | `--verbose` | `false` | Enable verbose logging |
 
