@@ -31,10 +31,12 @@ var (
 )
 
 // Open is os.Open for a regular file, or a link to one. Anything else is refused.
+// A file there is no permission to read is told in SkippedWarning like a refused one.
 func Open(path string) (*os.File, error) {
 	// Looked at before opening, since opening some devices already does something.
 	info, err := os.Stat(path)
 	if err != nil {
+		noteDenied(path, err)
 		return nil, err
 	}
 	if err := checkRegular(path, info); err != nil {
@@ -42,6 +44,7 @@ func Open(path string) (*os.File, error) {
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|openFlags, 0)
 	if err != nil {
+		noteDenied(path, err)
 		return nil, err
 	}
 	// And again on what was opened: the name can stand for something else by now.
@@ -93,7 +96,7 @@ func checkRegular(path string, info fs.FileInfo) error {
 	return &fs.PathError{Op: "open", Path: path, Err: errNotRegular}
 }
 
-// skipped are the files refused so far. Several collectors read the same file, and
+// skipped are the files refused or denied so far. Several collectors read the same file, and
 // a run can scan more than once: each file is told once.
 var skipped struct {
 	sync.Mutex
@@ -114,6 +117,12 @@ func note(path, why string) {
 	}
 	skipped.seen[path] = true
 	skipped.new = append(skipped.new, skip{path, why})
+}
+
+func noteDenied(path string, err error) {
+	if errors.Is(err, fs.ErrPermission) {
+		note(path, "permission denied")
+	}
 }
 
 // SkippedWarning says which files were refused since it was last asked, or "" for

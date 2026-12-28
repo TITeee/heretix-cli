@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -45,23 +46,26 @@ func runDetect(cmd *cobra.Command, args []string) error {
 		log.SetFlags(log.Ltime | log.Lshortfile)
 	}
 
+	if err := validReportFormat(detectFormat); err != nil {
+		return err
+	}
+	if err := validDockerfileFlag(detectImage, detectDockerfile); err != nil {
+		return err
+	}
+	// From here on an error is not about the flags: Execute prints it, once and without the usage.
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+
 	var findings []detector.Finding
+	var failed error
 
 	if detectImage != "" {
 		ctx, intr, stop := interruptContext()
 		defer stop()
 
-		images := []string{detectImage}
-		if detectDockerfile != "" {
-			baseRef, err := container.ParseFromDirective(detectDockerfile)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: could not parse FROM from %s: %v\n", detectDockerfile, err)
-			} else if baseRef != "" {
-				fmt.Fprintf(os.Stderr, "Dockerfile base image detected: %s\n", termsafe.Text(baseRef))
-				images = append(images, baseRef)
-			}
+		images, err := imagesToScan(detectImage, detectDockerfile)
+		if err != nil {
+			return err
 		}
-
 		for _, imageRef := range images {
 			fmt.Fprintf(os.Stderr, "Loading image %s...\n", termsafe.Text(imageRef))
 			rootfs, info, cleanup, err := container.ExtractImageWith(ctx, imageRef, container.Options{Platform: detectPlatform, Verbose: detectVerbose})
@@ -74,14 +78,23 @@ func runDetect(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", termsafe.Text(imageRef), platformSuffix(info.Platform))
 			release := intr.onInterrupt(cleanup)
 			var f []detector.Finding
-			intr.walk(func() { f, _ = detector.RunAll(rootfs, detectVerbose, true, detectCheckRegistry) })
+			intr.walk(func() { f, err = detector.RunAll(rootfs, detectVerbose, true, detectCheckRegistry) })
 			release()
 			cleanup()
 			findings = append(findings, f...)
+			failed = errors.Join(failed, err)
 		}
 	} else {
-		fmt.Fprintf(os.Stderr, "Running local security checks (scan-path: %s)...\n", detectScanPath)
-		findings, _ = detector.RunAll(detectScanPath, detectVerbose, false, detectCheckRegistry)
+		root, err := resolveScanPath(detectScanPath)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "Running local security checks (scan-path: %s)...\n", scanPathLabel(detectScanPath, root))
+		findings, failed = detector.RunAll(root, detectVerbose, false, detectCheckRegistry)
+	}
+
+	if failed != nil {
+		fmt.Fprintln(os.Stderr, termsafe.Text(localChecksWarning(failed)))
 	}
 
 	switch detectFormat {
@@ -90,15 +103,15 @@ func runDetect(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("write JSON output: %w", err)
 		}
 	default:
-		if len(findings) == 0 {
+		if len(findings) == 0 && failed == nil {
 			fmt.Fprintln(os.Stdout, "No local security findings.")
-		} else {
+		} else if len(findings) > 0 {
 			report.PrintFindings(os.Stdout, findings)
 		}
 	}
 
-	if len(findings) > 0 {
-		os.Exit(1)
+	if code := detectExitCode(len(findings) > 0, failed); code != 0 {
+		os.Exit(code)
 	}
 	return nil
 }

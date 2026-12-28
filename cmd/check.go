@@ -67,6 +67,9 @@ func runCheck(cmd *cobra.Command, args []string) error {
 		os.Exit(2)
 	}
 
+	if err := validReportFormat(checkFormat); err != nil {
+		return err
+	}
 	timeout, err := time.ParseDuration(checkTimeout)
 	if err != nil {
 		return fmt.Errorf("invalid timeout %q: %w", checkTimeout, err)

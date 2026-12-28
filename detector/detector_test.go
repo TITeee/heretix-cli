@@ -1,6 +1,8 @@
 package detector
 
 import (
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -214,4 +216,17 @@ func summarize(findings []Finding) []string {
 		out = append(out, "["+f.Severity+"] "+f.File+": "+f.Detail)
 	}
 	return out
+}
+
+// A scan path that cannot be walked is a failure of every detector, not a clean result.
+func TestRunAllReportsFailedDetectors(t *testing.T) {
+	findings, err := RunAll(filepath.Join(t.TempDir(), "missing"), false, false, false)
+	if err == nil || len(findings) != 0 {
+		t.Fatalf("RunAll = %v, %v; want an error", findings, err)
+	}
+	for _, name := range []string{"glassworm", "dep-confusion", "malicious-install", "cicd-poisoning", "lockfile-integrity"} {
+		if !strings.Contains(err.Error(), name+": ") {
+			t.Errorf("error %q should name %s", err, name)
+		}
+	}
 }

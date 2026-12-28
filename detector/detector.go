@@ -1,6 +1,7 @@
 package detector
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -92,7 +93,8 @@ type Detector interface {
 }
 
 // RunAll runs all detectors against scanPath and returns the combined findings.
-// Errors from individual detectors are logged as warnings and do not abort the run.
+// A detector that fails does not stop the others: the error names each that did, and
+// the findings are what the rest found.
 func RunAll(scanPath string, verbose bool, isContainer bool, checkRegistry bool) ([]Finding, error) {
 	base := buildBaseDetector(scanPath, isContainer, checkRegistry)
 	detectors := []Detector{
@@ -176,10 +178,10 @@ func RunAll(scanPath string, verbose bool, isContainer bool, checkRegistry bool)
 	progressWg.Wait()
 
 	var all []Finding
+	var failed []error
 	for i, r := range results {
 		if r.err != nil {
-			log.Printf("Warning: %s detector failed: %v", detectors[i].Name(), r.err)
-			continue
+			failed = append(failed, fmt.Errorf("%s: %w", detectors[i].Name(), r.err))
 		}
 		all = append(all, r.findings...)
 	}
@@ -190,5 +192,5 @@ func RunAll(scanPath string, verbose bool, isContainer bool, checkRegistry bool)
 	if w := safefile.SkippedWarning(root); w != "" {
 		log.Print(w)
 	}
-	return all, nil
+	return all, errors.Join(failed...)
 }

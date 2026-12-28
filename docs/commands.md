@@ -39,7 +39,7 @@ heretix-cli collect --image myapp:latest --dockerfile ./Dockerfile --output full
 | `--output` | see description | Output file path. Defaults to `{--name}.json`, else `{--scan-path basename}.json`, else `sbom.json` when the scan path is a filesystem root |
 | `--name` | (none) | Override the hostname recorded in the output (e.g. to tell apart several projects on one host). Also names the default output file |
 | `--format` | `cyclonedx` | Output format. `cyclonedx` is the only one; `json` (the heretix inventory) has been removed |
-| `--scan-path` | `/` (Linux) / `%SystemDrive%\` (Windows) | Root path for filesystem traversal |
+| `--scan-path` | `/` (Linux) / `%SystemDrive%\` (Windows) | Root path for filesystem traversal. A directory, or a link to one, which is followed; a path that is missing, unreadable or not a directory stops the run with exit code 2 |
 | `--skip` | (none) | Sources to skip (e.g. `--skip npm`) |
 | `--only` | (none) | Collect only these sources (e.g. `--only windows`, or `--only pypi,npm`); every other source is skipped. Cannot be combined with `--skip` (exit code 2). A name that is not a source is an error. A source that does not run on this system (`windows` on Linux, `rpm` on a Windows host) collects nothing, with a warning |
 | `--lifecycle` | inferred | Lifecycle phase recorded in the SBOM (`metadata.lifecycles`): `operations`, `pre-build`, `build`, `post-build`, `design` or `discovery`. Defaults to `operations` for a filesystem root, `pre-build` for any other directory, `post-build` for an image. Set it when the default is wrong, e.g. `operations` for a deployed application directory |
@@ -49,7 +49,7 @@ heretix-cli collect --image myapp:latest --dockerfile ./Dockerfile --output full
 | `--verbose` | `false` | Enable verbose logging |
 | `--image` | (none) | Docker image reference to scan (e.g. `nginx:latest`) |
 | `--platform` | (none) | Platform of the image to scan, `os/arch` or `os/arch/variant` (e.g. `linux/arm64`). See [which image is read](#which-image-is-read) |
-| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image |
+| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image. Needs `--image` |
 
 The sources are `rpm`, `dpkg`, `apk`, `windows`, `pypi`, `npm`, `go`, `gobinary`, `composer`, `maven`, `gradle` and `jar`.
 
@@ -125,7 +125,7 @@ This command takes `collect`'s `--scan-path`, `--skip`, `--only` and `--verbose`
 |---|---|---|
 | `--image` | (none) | Docker image reference to scan |
 | `--platform` | (none) | Platform of the image to scan, `os/arch` or `os/arch/variant` (e.g. `linux/arm64`). See [which image is read](#which-image-is-read) |
-| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image |
+| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image. Needs `--image` |
 | `--local-checks` | `false` | Also run the [local security checks](local-checks.md) (GlassWorm, Dependency Confusion, Malicious Install, CI/CD Poisoning, Lock File Integrity), as [`detect`](#local-only-detection-detect) does. Off by default: they walk the whole scan path and are in beta |
 | `--skip-local` | `false` | Deprecated and no longer needed: the checks run only with `--local-checks`. Still accepted, with a warning |
 | `--check-registry` | `false` | With `--local-checks`, query npmjs.org to classify unknown npm scopes (requires network); without it, the run stops with an error |
@@ -276,10 +276,10 @@ heretix-cli detect --image myapp:latest --dockerfile ./Dockerfile
 
 | Flag | Default | Description |
 |---|---|---|
-| `--scan-path` | `/` (Linux) / `%SystemDrive%\` (Windows) | Root path for filesystem traversal |
+| `--scan-path` | `/` (Linux) / `%SystemDrive%\` (Windows) | Root path for filesystem traversal. A directory, or a link to one, which is followed; a path that is missing, unreadable or not a directory stops the run with exit code 2 |
 | `--image` | (none) | Docker image reference to scan |
 | `--platform` | (none) | Platform of the image to scan, `os/arch` or `os/arch/variant` (e.g. `linux/arm64`). See [which image is read](#which-image-is-read) |
-| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image |
+| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image. Needs `--image` |
 | `--format` | `table` | Output format: `table` / `json` |
 | `--verbose` | `false` | Enable verbose logging |
 | `--check-registry` | `false` | Query npmjs.org to classify unknown npm scopes (requires network) |
@@ -368,7 +368,7 @@ Each vulnerability carries heretix-api's fix and distro fields as returned (empt
 |---|---|
 | `0` | No vulnerabilities, malware, or local findings (or a successful `collect`, `submit` or `upload`) |
 | `1` | Vulnerabilities, malware, or local security findings found (for CI/CD integration) |
-| `2` | Execution failure (for `remediate`, see [its exit codes](#apply-os-updates-remediate)), including a check that could not search every package (see [When heretix-api refuses a search](#when-heretix-api-refuses-a-search)): the findings shown are then incomplete. `collect` and `scan` also end with `2` when a source could not be read, e.g. a damaged RPM database: its packages are missing. `collect` still writes the SBOM, so check the exit code before uploading it (`collect ... && heretix-cli upload ...`), or leave the source out on purpose with `--skip` |
+| `2` | Execution failure (for `remediate`, see [its exit codes](#apply-os-updates-remediate)), including a check that could not search every package (see [When heretix-api refuses a search](#when-heretix-api-refuses-a-search)): the findings shown are then incomplete. `collect` and `scan` also end with `2` when a source could not be read, e.g. a damaged RPM database: its packages are missing. So do `detect` and `scan --local-checks` when a local check failed. A file there is no permission to read is only counted in a warning and does not change the code. `collect` still writes the SBOM, so check the exit code before uploading it (`collect ... && heretix-cli upload ...`), or leave the source out on purpose with `--skip` |
 | `130` | Stopped with Ctrl+C while packages are collected or the local checks run (`scan`, and `collect` and `detect` with `--image`): the run ends at once, after removing an image it extracted. Ctrl+C while heretix-api is searched stops the search, which ends the run as a failure (`2`); a second Ctrl+C ends it with `130` |
 
 ## CI/CD Examples
@@ -378,10 +378,11 @@ Each vulnerability carries heretix-api's fix and distro fields as returned (empt
 ```bash
 export HERETIX_API_KEY=your-secret-key
 sudo -E heretix-cli scan --api-url http://heretix-api:5000 --severity 7.0 --format json > /dev/null
-if [ $? -eq 1 ]; then
-  echo "High severity vulnerabilities found!"
-  exit 1
-fi
+case $? in
+  0) ;;
+  1) echo "High severity vulnerabilities found!"; exit 1 ;;
+  *) echo "The scan failed or is incomplete"; exit 2 ;;
+esac
 ```
 
 ### Docker Image Scan (post-build check)

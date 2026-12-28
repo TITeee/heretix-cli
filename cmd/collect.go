@@ -92,6 +92,9 @@ func runCollect(cmd *cobra.Command, args []string) error {
 	if err := validRuntimeMode(collectRuntime); err != nil {
 		return err
 	}
+	if err := validDockerfileFlag(collectImage, collectDockerfile); err != nil {
+		return err
+	}
 	if err := useBuildTools(collectBuildTools, collectImage != "" || collectDockerfile != ""); err != nil {
 		return err
 	}
@@ -103,18 +106,22 @@ func runCollect(cmd *cobra.Command, args []string) error {
 		return runCollectWithImage(skip)
 	}
 
-	fmt.Fprintf(os.Stderr, "Scanning packages (scan-path: %s)...\n", collectScanPath)
+	root, err := resolveScanPath(collectScanPath)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "Scanning packages (scan-path: %s)...\n", scanPathLabel(collectScanPath, root))
 	describeCollectors(collectOnly, collectSkip)
 
 	_, intr, stop := interruptContext()
 	defer stop()
 	defer intr.onInterrupt(collector.CleanupTemporary)()
 	var inv *inventory.Inventory
-	intr.walk(func() { inv, err = collector.CollectAll(collectScanPath, skip, collectVerbose, false, nil) })
+	intr.walk(func() { inv, err = collector.CollectAll(root, skip, collectVerbose, false, nil) })
 	if err != nil {
 		return fmt.Errorf("collection failed: %w", err)
 	}
-	if err := applyRuntimeFacts(inv, collectScanPath, collectRuntime, collectVerbose); err != nil {
+	if err := applyRuntimeFacts(inv, root, collectRuntime, collectVerbose); err != nil {
 		return err
 	}
 
@@ -136,17 +143,9 @@ func runCollectWithImage(skip []string) error {
 	ctx, intr, stop := interruptContext()
 	defer stop()
 
-	images := []string{collectImage}
-
-	// Phase 3: also scan base image from Dockerfile
-	if collectDockerfile != "" {
-		baseRef, err := container.ParseFromDirective(collectDockerfile)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: could not parse FROM from %s: %v\n", collectDockerfile, err)
-		} else if baseRef != "" {
-			fmt.Fprintf(os.Stderr, "Dockerfile base image detected: %s\n", termsafe.Text(baseRef))
-			images = append(images, baseRef)
-		}
+	images, err := imagesToScan(collectImage, collectDockerfile)
+	if err != nil {
+		return err
 	}
 
 	var allPkgs []inventory.Package

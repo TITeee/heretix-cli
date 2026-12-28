@@ -64,3 +64,22 @@ func TestOpeningAPipeDoesNotWait(t *testing.T) {
 		t.Fatal("the open waits for a writer")
 	}
 }
+
+func TestFilesWithoutPermissionAreReported(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("file modes do not stop root")
+	}
+	SkippedWarning("")
+	path := filepath.Join(t.TempDir(), "package-lock.json")
+	if err := os.WriteFile(path, []byte("{}"), 0); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // read by several collectors, told once
+		if _, err := ReadFile(path); err == nil {
+			t.Fatal("the file could be read")
+		}
+	}
+	if w := SkippedWarning(""); !strings.Contains(w, "1 file was not read") || !strings.Contains(w, "permission denied") {
+		t.Errorf("warning = %q", w)
+	}
+}

@@ -110,6 +110,24 @@ func checkExitCode(r *checker.CheckResult, hasFindings, hasLocalFindings bool) i
 	return 0
 }
 
+// detectExitCode is the exit code of detect: 2 when a check failed, whatever the
+// others found, else 1 when there is anything to report, else 0.
+func detectExitCode(hasFindings bool, failed error) int {
+	switch {
+	case failed != nil:
+		return 2
+	case hasFindings:
+		return 1
+	}
+	return 0
+}
+
+// localChecksWarning says which local security checks failed.
+func localChecksWarning(failed error) string {
+	return fmt.Sprintf("Warning: the results are incomplete. A local security check failed, and what it would have found is missing, so the exit code is 2: %s",
+		strings.ReplaceAll(failed.Error(), "\n", "; "))
+}
+
 // explainCheckFailure prints a check that produced no results and why, with
 // the likeliest fix: a wrong key, a rate-limited API, a partial failure, or a
 // wrong or stopped API.

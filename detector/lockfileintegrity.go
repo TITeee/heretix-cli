@@ -33,6 +33,9 @@ func (d *LockFileIntegrityDetector) Detect(scanPath string, verbose bool, progre
 
 	err := filepath.WalkDir(scanPath, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			if path == scanPath {
+				return err
+			}
 			return nil
 		}
 		if entry.IsDir() {

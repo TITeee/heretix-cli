@@ -96,6 +96,9 @@ func (d *DepConfusionDetector) Detect(scanPath string, verbose bool, progress *a
 
 	err := filepath.WalkDir(scanPath, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			if path == scanPath {
+				return err
+			}
 			return nil
 		}
 		if entry.IsDir() {

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -87,6 +88,9 @@ func runScan(cmd *cobra.Command, args []string) error {
 		os.Exit(2)
 	}
 
+	if err := validReportFormat(scanFormat); err != nil {
+		return err
+	}
 	timeout, err := time.ParseDuration(scanTimeout)
 	if err != nil {
 		return fmt.Errorf("invalid timeout %q: %w", scanTimeout, err)
@@ -97,12 +101,16 @@ func runScan(cmd *cobra.Command, args []string) error {
 
 	var inv *inventory.Inventory
 	var localFindings []detector.Finding
+	var localErr error
 
 	skip, err := collectorSkip(scanOnly, scanSkip)
 	if err != nil {
 		return err
 	}
 	if err := validRuntimeMode(scanRuntime); err != nil {
+		return err
+	}
+	if err := validDockerfileFlag(scanImage, scanDockerfile); err != nil {
 		return err
 	}
 	if err := useBuildTools(scanBuildTools, scanImage != "" || scanDockerfile != ""); err != nil {
@@ -112,15 +120,25 @@ func runScan(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("--check-registry is a setting of the local checks: add --local-checks")
 	}
 
+	// From here on an error is not about the flags: Execute prints it, once and without the usage.
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+
+	root := ""
+	if scanImage == "" {
+		if root, err = resolveScanPath(scanScanPath); err != nil {
+			return err
+		}
+	}
+
 	warnPlainHTTP(scanAPIURL, "API key")
 	if scanImage != "" {
-		inv, localFindings, err = collectFromImages(ctx, intr, skip)
+		inv, localFindings, localErr, err = collectFromImages(ctx, intr, skip)
 	} else {
 		defer intr.onInterrupt(collector.CleanupTemporary)()
 		intr.walk(func() {
-			inv, err = collectFromFilesystem(skip)
+			inv, err = collectFromFilesystem(root, skip)
 			if err == nil && scanLocalChecks && !scanSkipLocal {
-				localFindings, _ = detector.RunAll(scanScanPath, scanVerbose, false, scanCheckRegistry)
+				localFindings, localErr = detector.RunAll(root, scanVerbose, false, scanCheckRegistry)
 			}
 		})
 	}
@@ -155,6 +173,9 @@ func runScan(cmd *cobra.Command, args []string) error {
 	if failed := failedCollectors(inv); failed != "" {
 		fmt.Fprintf(os.Stderr, "Warning: the results are incomplete. Reading %s failed (see above); any findings in those packages are missing, so the exit code is 2.\n", failed)
 	}
+	if localErr != nil {
+		fmt.Fprintln(os.Stderr, termsafe.Text(localChecksWarning(localErr)))
+	}
 	if w := incompleteWarning(result); w != "" {
 		fmt.Fprintln(os.Stderr, termsafe.Text(w))
 	}
@@ -188,7 +209,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 	// build could fail over a kernel-header CVE that --runtime-only was asked
 	// to ignore.
 	code := checkExitCode(result, report.HasFindings(inv, result, reportOpts), len(localFindings) > 0)
-	if len(inv.FailedCollectors) > 0 {
+	if len(inv.FailedCollectors) > 0 || localErr != nil {
 		code = 2
 	}
 	if code != 0 {
@@ -197,31 +218,25 @@ func runScan(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func collectFromFilesystem(skip []string) (*inventory.Inventory, error) {
-	fmt.Fprintf(os.Stderr, "Scanning packages (scan-path: %s)...\n", scanScanPath)
+func collectFromFilesystem(root string, skip []string) (*inventory.Inventory, error) {
+	fmt.Fprintf(os.Stderr, "Scanning packages (scan-path: %s)...\n", scanPathLabel(scanScanPath, root))
 	describeCollectors(scanOnly, scanSkip)
-	inv, err := collector.CollectAll(scanScanPath, skip, scanVerbose, false, nil)
+	inv, err := collector.CollectAll(root, skip, scanVerbose, false, nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := applyRuntimeFacts(inv, scanScanPath, scanRuntime, scanVerbose); err != nil {
+	if err := applyRuntimeFacts(inv, root, scanRuntime, scanVerbose); err != nil {
 		return nil, err
 	}
 	return inv, nil
 }
 
-func collectFromImages(ctx context.Context, intr *interruptHandler, skip []string) (*inventory.Inventory, []detector.Finding, error) {
-	images := []string{scanImage}
-
-	// Phase 3: also scan base image from Dockerfile
-	if scanDockerfile != "" {
-		baseRef, err := container.ParseFromDirective(scanDockerfile)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: could not parse FROM from %s: %v\n", scanDockerfile, err)
-		} else if baseRef != "" {
-			fmt.Fprintf(os.Stderr, "Dockerfile base image detected: %s\n", termsafe.Text(baseRef))
-			images = append(images, baseRef)
-		}
+// collectFromImages returns what the images hold and what the local checks found in
+// them; localErr is the checks that failed, err what stopped the scan.
+func collectFromImages(ctx context.Context, intr *interruptHandler, skip []string) (inv *inventory.Inventory, findings []detector.Finding, localErr, err error) {
+	images, err := imagesToScan(scanImage, scanDockerfile)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 
 	var allPkgs []inventory.Package
@@ -232,7 +247,7 @@ func collectFromImages(ctx context.Context, intr *interruptHandler, skip []strin
 		fmt.Fprintf(os.Stderr, "Loading image %s...\n", termsafe.Text(imageRef))
 		rootfs, info, cleanup, err := container.ExtractImageWith(ctx, imageRef, container.Options{Platform: scanPlatform, Verbose: scanVerbose})
 		if err != nil {
-			return nil, nil, fmt.Errorf("extract image %s: %w", imageRef, err)
+			return nil, nil, nil, fmt.Errorf("extract image %s: %w", imageRef, err)
 		}
 		if info.Notice != "" {
 			fmt.Fprintf(os.Stderr, "Note: %s\n", info.Notice)
@@ -244,15 +259,15 @@ func collectFromImages(ctx context.Context, intr *interruptHandler, skip []strin
 		intr.walk(func() {
 			inv, err = collector.CollectAll(rootfs, skip, scanVerbose, true, info.Env)
 			if err == nil && scanLocalChecks && !scanSkipLocal {
-				if findings, detErr := detector.RunAll(rootfs, scanVerbose, true, scanCheckRegistry); detErr == nil {
-					allFindings = append(allFindings, findings...)
-				}
+				findings, detErr := detector.RunAll(rootfs, scanVerbose, true, scanCheckRegistry)
+				allFindings = append(allFindings, findings...)
+				localErr = errors.Join(localErr, detErr)
 			}
 		})
 		release()
 		cleanup()
 		if err != nil {
-			return nil, nil, fmt.Errorf("collection failed for %s: %w", imageRef, err)
+			return nil, nil, nil, fmt.Errorf("collection failed for %s: %w", imageRef, err)
 		}
 
 		if combinedInv == nil {
@@ -266,5 +281,5 @@ func collectFromImages(ctx context.Context, intr *interruptHandler, skip []strin
 	combinedInv.Packages = inventory.Deduplicate(allPkgs)
 	combinedInv.Type = "docker_image"
 	combinedInv.Hostname = scanImage
-	return combinedInv, allFindings, nil
+	return combinedInv, allFindings, localErr, nil
 }

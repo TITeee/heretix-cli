@@ -91,6 +91,9 @@ func (d *GlassWormDetector) Detect(scanPath string, verbose bool, progress *atom
 
 	err := filepath.WalkDir(scanPath, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			if path == scanPath {
+				return err
+			}
 			return nil // skip unreadable paths
 		}
 		if entry.IsDir() {

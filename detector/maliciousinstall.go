@@ -95,6 +95,9 @@ func (d *MaliciousInstallDetector) Detect(scanPath string, verbose bool, progres
 
 	err := filepath.WalkDir(scanPath, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			if path == scanPath {
+				return err
+			}
 			return nil
 		}
 		if entry.IsDir() {
