@@ -81,6 +81,7 @@ func TestCommandsRefuseBadInput(t *testing.T) {
 		}{
 			{"missing scan path", "missing", map[string]string{"scan-path": missing}},
 			{"Dockerfile without an image", "--image", map[string]string{"dockerfile": "Dockerfile"}},
+			{"unreadable Dockerfile", "--dockerfile", map[string]string{"image": "x", "dockerfile": missing}},
 		}
 		if name != "collect" { // which has a check of its own, for cyclonedx
 			cases = append(cases, struct {

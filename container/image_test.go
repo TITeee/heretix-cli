@@ -128,64 +128,6 @@ func TestExtract_AllowsHardLinkWithinDestDir(t *testing.T) {
 	}
 }
 
-func TestParseFromDirective(t *testing.T) {
-	tests := map[string]struct {
-		dockerfile string
-		wantRef    string
-		wantErr    bool
-	}{
-		"simple FROM": {
-			dockerfile: "FROM alpine:3.19\nRUN echo hi\n",
-			wantRef:    "alpine:3.19",
-		},
-		"FROM with AS build-stage name": {
-			dockerfile: "FROM golang:1.25 AS builder\nCOPY . .\n",
-			wantRef:    "golang:1.25",
-		},
-		"FROM scratch returns empty ref and no error": {
-			dockerfile: "FROM scratch\n",
-			wantRef:    "",
-		},
-		"lowercase from is matched case-insensitively": {
-			dockerfile: "from ubuntu:22.04\n",
-			wantRef:    "ubuntu:22.04",
-		},
-		"no FROM instruction is an error": {
-			dockerfile: "RUN echo hi\n",
-			wantErr:    true,
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "Dockerfile")
-			if err := os.WriteFile(path, []byte(tc.dockerfile), 0644); err != nil {
-				t.Fatal(err)
-			}
-
-			ref, err := ParseFromDirective(path)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected an error")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if ref != tc.wantRef {
-				t.Errorf("ref = %q, want %q", ref, tc.wantRef)
-			}
-		})
-	}
-}
-
-func TestParseFromDirective_MissingFileReturnsError(t *testing.T) {
-	_, err := ParseFromDirective(filepath.Join(t.TempDir(), "missing"))
-	if err == nil {
-		t.Error("expected an error for a missing Dockerfile")
-	}
-}
-
 func writeDockerContext(t *testing.T, home, name, host string) {
 	t.Helper()
 	sum := sha256.Sum256([]byte(name))

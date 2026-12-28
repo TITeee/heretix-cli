@@ -49,7 +49,7 @@ heretix-cli collect --image myapp:latest --dockerfile ./Dockerfile --output full
 | `--verbose` | `false` | Enable verbose logging |
 | `--image` | (none) | Docker image reference to scan (e.g. `nginx:latest`) |
 | `--platform` | (none) | Platform of the image to scan, `os/arch` or `os/arch/variant` (e.g. `linux/arm64`). See [which image is read](#which-image-is-read) |
-| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image. Needs `--image` |
+| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image ([which one](#which-base-image-is-read)). Needs `--image` |
 
 The sources are `rpm`, `dpkg`, `apk`, `windows`, `pypi`, `npm`, `go`, `gobinary`, `composer`, `maven`, `gradle` and `jar`.
 
@@ -117,6 +117,12 @@ When `--image` is specified, the Docker daemon is checked first; if the image is
 - **`--platform` is a match, not a conversion.** An image in the daemon for another platform is not taken: the image is pulled from the registry for the platform asked for.
 - **An image the daemon cannot export is pulled from the registry**, for the platform the daemon has it for: `Note: ...: the Docker daemon could not export the image, so it was pulled from the registry for linux/arm64.` Docker 29 with the containerd image store exports a multi-platform image whose index also lists a Windows image (`mcr.microsoft.com/dotnet/samples:aspnetapp`) without its config and layers, and reports success. An image that is only in the daemon (built locally) cannot be read then.
 
+#### Which base image is read
+
+`--dockerfile` adds the image that the **final stage** of the Dockerfile is built on, since that is what the built image contains. A `FROM` that names an earlier stage is followed to that stage's own image; the images of other stages are not scanned, and `FROM scratch` adds nothing.
+
+Variables in `FROM` take the defaults of the `ARG`s before the first `FROM`. When the file cannot be read, or a variable it needs has no default (`docker build` would take it from `--build-arg` or the platform), the run stops with exit code 2 instead of scanning without the base image. The `--platform` of a `FROM` is not used: give heretix-cli's own `--platform`.
+
 When `--image` is specified, the host reported (and, with `collect`, the `hostname` field in the SBOM) is the **image reference** (e.g. `nginx:latest`) instead of the machine hostname. This allows each image to be managed as an independent asset when imported into heretix-management.
 
 This command takes `collect`'s `--scan-path`, `--skip`, `--only` and `--verbose` and all of `check`'s flags (`--api-url`, `--api-key`, `--format`, `--severity`, `--concurrency`, `--timeout`). It writes no SBOM file, so `collect`'s `--output` and `--name` don't apply, and `--format` is `check`'s `table`/`json`, not `cyclonedx`.
@@ -125,7 +131,7 @@ This command takes `collect`'s `--scan-path`, `--skip`, `--only` and `--verbose`
 |---|---|---|
 | `--image` | (none) | Docker image reference to scan |
 | `--platform` | (none) | Platform of the image to scan, `os/arch` or `os/arch/variant` (e.g. `linux/arm64`). See [which image is read](#which-image-is-read) |
-| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image. Needs `--image` |
+| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image ([which one](#which-base-image-is-read)). Needs `--image` |
 | `--local-checks` | `false` | Also run the [local security checks](local-checks.md) (GlassWorm, Dependency Confusion, Malicious Install, CI/CD Poisoning, Lock File Integrity), as [`detect`](#local-only-detection-detect) does. Off by default: they walk the whole scan path and are in beta |
 | `--skip-local` | `false` | Deprecated and no longer needed: the checks run only with `--local-checks`. Still accepted, with a warning |
 | `--check-registry` | `false` | With `--local-checks`, query npmjs.org to classify unknown npm scopes (requires network); without it, the run stops with an error |
@@ -279,7 +285,7 @@ heretix-cli detect --image myapp:latest --dockerfile ./Dockerfile
 | `--scan-path` | `/` (Linux) / `%SystemDrive%\` (Windows) | Root path for filesystem traversal. A directory, or a link to one, which is followed; a path that is missing, unreadable or not a directory stops the run with exit code 2 |
 | `--image` | (none) | Docker image reference to scan |
 | `--platform` | (none) | Platform of the image to scan, `os/arch` or `os/arch/variant` (e.g. `linux/arm64`). See [which image is read](#which-image-is-read) |
-| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image. Needs `--image` |
+| `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image ([which one](#which-base-image-is-read)). Needs `--image` |
 | `--format` | `table` | Output format: `table` / `json` |
 | `--verbose` | `false` | Enable verbose logging |
 | `--check-registry` | `false` | Query npmjs.org to classify unknown npm scopes (requires network) |

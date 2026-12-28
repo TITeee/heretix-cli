@@ -78,12 +78,12 @@ func imagesToScan(image, dockerfile string) ([]string, error) {
 	if dockerfile == "" {
 		return images, nil
 	}
-	base, err := container.ParseFromDirective(dockerfile)
+	base, err := container.BaseImage(dockerfile)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: could not parse FROM from %s: %v\n", dockerfile, err)
-		return images, nil
+		return nil, fmt.Errorf("--dockerfile %s: %w", dockerfile, err)
 	}
 	if base == "" {
+		fmt.Fprintln(os.Stderr, "Dockerfile base image is scratch: there is no base image to scan")
 		return images, nil
 	}
 	fmt.Fprintf(os.Stderr, "Dockerfile base image detected: %s\n", termsafe.Text(base))

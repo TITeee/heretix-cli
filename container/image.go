@@ -322,29 +322,3 @@ func extractLayers(img v1.Image, destDir string, verbose bool) error {
 	}
 	return nil
 }
-
-// ParseFromDirective parses a Dockerfile and returns the base image reference
-// from the first FROM instruction. Returns ("", nil) if the base is "scratch".
-func ParseFromDirective(dockerfilePath string) (string, error) {
-	data, err := os.ReadFile(dockerfilePath)
-	if err != nil {
-		return "", fmt.Errorf("read dockerfile: %w", err)
-	}
-
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		upper := strings.ToUpper(line)
-		if strings.HasPrefix(upper, "FROM ") {
-			// FROM <image> [AS <name>]
-			parts := strings.Fields(line)
-			if len(parts) >= 2 {
-				ref := parts[1]
-				if strings.ToLower(ref) == "scratch" {
-					return "", nil
-				}
-				return ref, nil
-			}
-		}
-	}
-	return "", fmt.Errorf("no FROM instruction found in %s", dockerfilePath)
-}
