@@ -1053,12 +1053,16 @@ func findPnpmVirtualStorePackages(scanPath string, verbose bool) ([]inventory.Pa
 // pnpm v9 shortens the version in the directory name when a peer-hash suffix is
 // appended (e.g. "1.1." instead of "1.1.10"). The authoritative version is
 // always read from the package.json inside the virtual store entry.
+//
+// Directories pnpm left behind after an update are skipped (pnpmInstalledRecord).
 func parsePnpmVirtualStore(pnpmPath string, verbose bool) ([]inventory.Package, error) {
 	entries, err := os.ReadDir(pnpmPath)
 	if err != nil {
 		return nil, err
 	}
 
+	record := pnpmInstalledRecord(pnpmPath)
+	leftovers := 0
 	var pkgs []inventory.Package
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -1075,6 +1079,9 @@ func parsePnpmVirtualStore(pnpmPath string, verbose bool) ([]inventory.Package, 
 		version, err := readPackageJSONVersion(pkgJSONPath)
 		if err != nil {
 			version = dirVersion // fallback to directory-name version
+		} else if pnpmLeftover(record, pkgName, dirVersion, version) {
+			leftovers++
+			continue
 		}
 
 		pkgs = append(pkgs, inventory.Package{
@@ -1089,7 +1096,7 @@ func parsePnpmVirtualStore(pnpmPath string, verbose bool) ([]inventory.Package, 
 	}
 
 	if verbose {
-		log.Printf("[npm] scanned %d packages from pnpm virtual store at %s", len(pkgs), pnpmPath)
+		log.Printf("[npm] scanned %d packages from pnpm virtual store at %s (%d no longer installed, left out)", len(pkgs), pnpmPath, leftovers)
 	}
 	return pkgs, nil
 }

@@ -179,6 +179,7 @@ Packages installed with `npm install -g`, npm's own dependencies (every image bu
 
 - **A lock file wins.** A `node_modules` next to a `package-lock.json`, `yarn.lock` or `pnpm-lock.yaml` is not read, since the lock file also says which packages are for development only. A lock file that nothing can be read from does not count.
 - **A lock file higher up** (an npm workspace) takes away only the packages it lists.
+- **pnpm's store.** The packages in `node_modules/.pnpm` are read whether or not there is a `pnpm-lock.yaml`. pnpm leaves the old version of an updated package there for a while; versions missing from pnpm's own record of what is installed (`node_modules/.pnpm/lock.yaml`) are not reported. Without a readable record, all of them are.
 - **Not read:** links, and libraries a package carries inside itself outside `node_modules`. The application's own `package.json` is not reported as a package either: a private application's name can be the same as a public package's.
 - **npm in an image.** Its dependencies are reported although an application rarely runs npm. Removing npm from the final image (`rm -rf /usr/local/lib/node_modules/npm`) removes the findings with it.
 
