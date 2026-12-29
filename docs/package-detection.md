@@ -10,7 +10,7 @@ How `collect` finds packages in each ecosystem, and how it tags packages that ar
 | Debian / Ubuntu-based (DPKG) | Parses `var/lib/dpkg/status` directly | Linux only (any OS for `--image` scans) |
 | Alpine (APK) | Parses `/lib/apk/db/installed` directly | Linux only (any OS for `--image` scans) |
 | PyPI | `site-packages`/`dist-packages` (`*.dist-info/METADATA`) as the primary source, plus `requirements.txt`, `Pipfile.lock`, `poetry.lock`, `uv.lock` / fallback: `pip list`* | Linux / Windows |
-| npm / yarn / pnpm | `package-lock.json`, `yarn.lock` (Yarn 1 and Yarn 2 or later), `pnpm-lock.yaml` / fallback: `npm list -g`, `pnpm list -g`* | Linux / Windows |
+| npm / yarn / pnpm | `package-lock.json`, `yarn.lock` (Yarn 1 and Yarn 2 or later), `pnpm-lock.yaml`, and the packages installed in a `node_modules` that has none of them next to it — see [npm without a lock file](#npm-without-a-lock-file) / fallback: `npm list -g`, `pnpm list -g`* | Linux / Windows |
 | Go (go modules) | `go.mod`; with `--build-tools`, resolved with `go list -m all` and `go mod graph`‡ | Linux / Windows |
 | Go (binaries) | Modules statically linked into a compiled binary (e.g. a base image's bundled tools), read from the binary's embedded build info — same data as `go version -m`† | Image scans only |
 | Composer (PHP) | `composer.lock` | Linux / Windows |
@@ -172,6 +172,15 @@ The classification above is for container images, where the host's kernel is wha
 The two mistakes cost different amounts: a package wrongly tagged non-runtime gets `scope: excluded`, which heretix-management never scans, so its findings disappear without a trace, whereas one wrongly kept as runtime only adds findings that can be seen and ignored.
 
 > Versions up to 0.3.1 applied the image rules to hosts too, so a host's kernel and build packages came out as `scope: excluded` and heretix-management never scanned them. Upload a new SBOM from 0.3.2 or later to bring them back; the next scan then reports their findings.
+
+## npm without a lock file
+
+Packages installed with `npm install -g`, npm's own dependencies (every image built on the official `node` image has them), and applications copied into an image without their lock file are read from the `package.json` of each package in `node_modules`.
+
+- **A lock file wins.** A `node_modules` next to a `package-lock.json`, `yarn.lock` or `pnpm-lock.yaml` is not read, since the lock file also says which packages are for development only. A lock file that nothing can be read from does not count.
+- **A lock file higher up** (an npm workspace) takes away only the packages it lists.
+- **Not read:** links, and libraries a package carries inside itself outside `node_modules`. The application's own `package.json` is not reported as a package either: a private application's name can be the same as a public package's.
+- **npm in an image.** Its dependencies are reported although an application rarely runs npm. Removing npm from the final image (`rm -rf /usr/local/lib/node_modules/npm`) removes the findings with it.
 
 ## OS-managed language packages
 

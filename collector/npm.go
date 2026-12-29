@@ -16,7 +16,7 @@ import (
 	"github.com/TITeee/heretix-cli/safefile"
 )
 
-// NPMCollector collects npm packages from lock files and global npm.
+// NPMCollector collects npm packages from lock files, from node_modules without one, and from global npm.
 type NPMCollector struct{}
 
 func (c *NPMCollector) Name() string { return "npm" }
@@ -24,14 +24,23 @@ func (c *NPMCollector) Name() string { return "npm" }
 func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) ([]inventory.Package, error) {
 	var pkgs []inventory.Package
 	found := false
+	locks := npmLocks{}
+	var nodeModules []string
 
 	err := filepath.WalkDir(scanPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
-			if path != scanPath && (d.Name() == "node_modules" || d.Name() == ".git" || skipWalkDir(path, scanPath)) {
+			if path != scanPath && (d.Name() == ".git" || skipWalkDir(path, scanPath)) {
 				return fs.SkipDir
+			}
+			if d.Name() == "node_modules" {
+				// Read after the walk: whether a lock file is next to it is known only then.
+				nodeModules = append(nodeModules, path)
+				if path != scanPath {
+					return fs.SkipDir
+				}
 			}
 			return nil
 		}
@@ -46,6 +55,7 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 				return nil
 			}
 			pkgs = append(pkgs, p...)
+			locks.add(filepath.Dir(path), p)
 			found = true
 
 		case "yarn.lock":
@@ -57,6 +67,7 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 				return nil
 			}
 			pkgs = append(pkgs, p...)
+			locks.add(filepath.Dir(path), p)
 			found = true
 
 		case "pnpm-lock.yaml":
@@ -68,6 +79,7 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 				return nil
 			}
 			pkgs = append(pkgs, p...)
+			locks.add(filepath.Dir(path), p)
 			found = true
 		}
 		return nil
@@ -84,6 +96,9 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 		found = true
 	}
 
+	installed := collectInstalledNPM(nodeModules, locks, scanPath, verbose)
+	pkgs = append(pkgs, installed...)
+
 	// Fallback to global package managers. Skipped for container image scans
 	// (isContainer) and for any scan not rooted at the live filesystem's root:
 	// "npm"/"pnpm" here always query this host's own global environment,
@@ -91,16 +106,20 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 	// misattribute the host's globally installed packages to whatever
 	// narrower path was actually being scanned.
 	if !found && !isContainer && isFilesystemRoot(scanPath) {
-		p, err := npmGlobalFallback(verbose)
-		if err != nil {
-			if verbose {
-				log.Printf("[npm] global fallback failed: %v", err)
+		// Not when node_modules were read: npm's global packages are among them, with where
+		// they are, which tells a distribution's own npm from an installed one.
+		if len(installed) == 0 {
+			p, err := npmGlobalFallback(verbose)
+			if err != nil {
+				if verbose {
+					log.Printf("[npm] global fallback failed: %v", err)
+				}
+			} else {
+				pkgs = append(pkgs, p...)
 			}
-		} else {
-			pkgs = append(pkgs, p...)
 		}
 
-		p, err = pnpmGlobalFallback(verbose)
+		p, err := pnpmGlobalFallback(verbose)
 		if err != nil {
 			if verbose {
 				log.Printf("[npm] pnpm global fallback failed: %v", err)
@@ -1106,6 +1125,11 @@ func parsePackageJSONLicense(pkgJSONPath string) string {
 	if err != nil {
 		return ""
 	}
+	return npmLicense(data)
+}
+
+// npmLicense reads the license field of a package.json, "" when it has none.
+func npmLicense(data []byte) string {
 	var pkg struct {
 		License  json.RawMessage `json:"license"`
 		Licenses []struct {

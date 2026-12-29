@@ -36,6 +36,7 @@ var sourceEcosystem = map[string]string{
 	"npm-global":         "npm",
 	"pnpm-global":        "npm",
 	"pnpm-virtual-store": "npm",
+	"node_modules":       "npm",
 	"go.mod":             "Go",
 	"gobinary":           "Go",
 	"composer.lock":      "composer",

@@ -32,6 +32,7 @@ var ecosystemToPURLType = map[string]string{
 	"npm-global":         "npm",
 	"pnpm-global":        "npm",
 	"pnpm-virtual-store": "npm",
+	"node_modules":       "npm",
 	"go.mod":             "golang",
 	"gobinary":           "golang",
 	"composer.lock":      "composer",
@@ -401,7 +402,7 @@ func PackagePURL(p inventory.Package, osID string) string {
 			purl += "?" + strings.Join(qualifiers, "&")
 		}
 		return purl
-	case "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "npm-global", "pnpm-global", "pnpm-virtual-store":
+	case "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "npm-global", "pnpm-global", "pnpm-virtual-store", "node_modules":
 		return npmPURL(p.Name, p.Version)
 	case "windows-registry", "windows-files":
 		// PURL has no type for Windows itself, nor for the .NET Framework that
