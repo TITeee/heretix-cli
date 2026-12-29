@@ -449,27 +449,33 @@ func parsePnpmLock(path string, verbose bool) ([]inventory.Package, error) {
 	directSet, prodRootKeys := parsePnpmImporters(string(data))
 	snapshotDeps := parsePnpmSnapshots(string(data))
 
-	// Only trust the reachability computation when we actually found prod roots;
-	// an empty result means the lockfile predates "importers:" (v5/v6) or genuinely
-	// declares no prod deps, and we must not mark every package "excluded" in that case.
-	knowsProdScope := len(prodRootKeys) > 0
-	prodReachable := computeProdReachable(prodRootKeys, snapshotDeps)
+	// lockfileVersion 9 has the dependency graph, from which a dev-only package is one that no
+	// production dependency reaches. Earlier versions mark such a package themselves
+	// ("dev: true", read below). A package not known to be dev-only counts as production: one
+	// wrongly excluded is never checked, and nothing says so.
+	prodReachable, knowsProdScope := computeProdReachable(prodRootKeys, snapshotDeps)
 
 	// State machine: track current package entry to capture integrity alongside name/version.
 	type pnpmEntry struct {
 		name      string
 		version   string
 		integrity string
+		dev       bool
+		directory bool // a directory of the project itself, not a package
 	}
 	var cur pnpmEntry
 	var pkgs []inventory.Package
 	inPackages := false
-	slashKeys := pnpmHasSlashKeys(string(data))
+	major := pnpmLockfileMajor(string(data))
+	slashKeys := major < 6
+	namesInFields := major < 9
 	entries, read := 0, 0
 
 	lockfileDir := filepath.Dir(path)
 	flushPnpm := func() {
-		if cur.name != "" && cur.version != "" {
+		if cur.directory {
+			read++
+		} else if cur.name != "" && cur.version != "" {
 			read++
 			key := cur.name + "@" + cur.version
 			// Unknown when the lockfile lists its direct dependencies in a way not read here.
@@ -479,7 +485,7 @@ func parsePnpmLock(path string, verbose bool) ([]inventory.Package, error) {
 			}
 			deps := snapshotDeps[key]
 			scope := ""
-			if knowsProdScope && !prodReachable[key] {
+			if cur.dev || knowsProdScope && !prodReachable[key] {
 				scope = "excluded"
 			}
 			pkgs = append(pkgs, inventory.Package{
@@ -521,13 +527,16 @@ func parsePnpmLock(path string, verbose bool) ([]inventory.Package, error) {
 		// Package key lines: indented with exactly 2 spaces, end with ":"
 		if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") {
 			trimmed := strings.TrimSpace(line)
-			if slashKeys {
-				if key, ok := strings.CutSuffix(trimmed, ":"); ok {
+			if key, ok := strings.CutSuffix(trimmed, ":"); ok && namesInFields {
+				key = strings.Trim(key, `'"`)
+				if slashKeys || !strings.HasPrefix(key, "/") {
 					flushPnpm()
 					entries++
-					cur.name, cur.version = parsePnpmSlashKey(strings.Trim(key, `'"`))
+					if slashKeys {
+						cur.name, cur.version = parsePnpmSlashKey(key)
+					}
+					continue
 				}
-				continue
 			}
 			if strings.HasSuffix(trimmed, ":") && strings.Contains(trimmed, "@") {
 				flushPnpm()
@@ -547,15 +556,22 @@ func parsePnpmLock(path string, verbose bool) ([]inventory.Package, error) {
 		}
 
 		// Property lines: indented with 4 spaces inside a package block
-		if strings.HasPrefix(line, "    ") && !strings.HasPrefix(line, "     ") && (cur.name != "" || slashKeys) {
+		if strings.HasPrefix(line, "    ") && !strings.HasPrefix(line, "     ") && (cur.name != "" || namesInFields) {
 			trimmed := strings.TrimSpace(line)
 			// A package from git or a tarball has no name and version in its key, but as fields.
-			if slashKeys {
+			if namesInFields {
+				if strings.HasPrefix(trimmed, "resolution: {") && strings.Contains(trimmed, "type: directory") {
+					cur.directory = true
+				}
 				if v, ok := strings.CutPrefix(trimmed, "name: "); ok {
 					cur.name = strings.Trim(v, `'"`)
 				} else if v, ok := strings.CutPrefix(trimmed, "version: "); ok {
 					cur.version = strings.Trim(v, `'"`)
 				}
+			}
+			if trimmed == "dev: true" {
+				cur.dev = true
+				continue
 			}
 			// Standalone:  "integrity: sha512-..."
 			if strings.HasPrefix(trimmed, "integrity: ") {
@@ -581,17 +597,20 @@ func parsePnpmLock(path string, verbose bool) ([]inventory.Package, error) {
 	return pkgs, scanner.Err()
 }
 
-// pnpmHasSlashKeys reports whether a pnpm-lock.yaml writes its package keys as "/name/1.0.0",
-// as pnpm 7 and earlier did (lockfileVersion 5.x and below), rather than "name@1.0.0".
-func pnpmHasSlashKeys(content string) bool {
+// pnpmLockfileMajor returns the major number of a pnpm-lock.yaml's lockfileVersion, which says
+// how it writes a package's key: "/name/1.0.0" in 5.x and below (pnpm 7 and earlier),
+// "/name@1.0.0" in 6.x (pnpm 8) and "name@1.0.0" in 9 (pnpm 9 and later), which is also the
+// answer when there is none to read.
+func pnpmLockfileMajor(content string) int {
 	for line := range strings.Lines(content) {
 		if v, ok := strings.CutPrefix(line, "lockfileVersion:"); ok {
 			major, _, _ := strings.Cut(strings.Trim(strings.TrimSpace(v), `'"`), ".")
-			n, err := strconv.Atoi(major)
-			return err == nil && n < 6
+			if n, err := strconv.Atoi(major); err == nil {
+				return n
+			}
 		}
 	}
-	return false
+	return 9
 }
 
 // parsePnpmSlashKey splits a package key of lockfileVersion 5.x:
@@ -623,15 +642,19 @@ func parsePnpmSlashKey(key string) (name, version string) {
 // pnpmResolved returns the "name" and "version" of the package a dependency resolved to. An
 // alias names the real package in its version ("string-width-cjs: string-width@4.2.3").
 func pnpmResolved(name, version string) (string, string) {
-	if at := strings.LastIndex(version, "@"); at > 0 && at+1 < len(version) && !strings.Contains(version, ":") {
-		return version[:at], version[at+1:]
+	// From the second character: a scope's own "@" is the first. A URL has a ":" before its "@".
+	if len(version) > 1 {
+		if at := strings.Index(version[1:], "@") + 1; at > 0 && !strings.Contains(version[:at], ":") {
+			return version[:at], version[at+1:]
+		}
 	}
 	return name, version
 }
 
 // parsePnpmSnapshots extracts the resolved dependency graph from the "snapshots:" section
 // of a pnpm-lock.yaml (v9+). It returns a map of "name@version" to a slice of dependency
-// PURLs. Peer-dependency suffixes in parentheses are stripped from both keys and values.
+// PURLs, nil for a package without any. Optional dependencies are included. Peer-dependency
+// suffixes in parentheses are stripped from both keys and values.
 //
 // Snapshot entry structure:
 //
@@ -678,6 +701,9 @@ func parsePnpmSnapshots(content string) map[string][]string {
 			}
 			if strings.Contains(t, "@") {
 				currentKey = t
+				if _, seen := depsMap[currentKey]; !seen {
+					depsMap[currentKey] = nil // known, even without dependencies
+				}
 			} else {
 				currentKey = ""
 			}
@@ -692,13 +718,9 @@ func parsePnpmSnapshots(content string) map[string][]string {
 		// 4-space indent: section headers inside snapshot entry
 		if strings.HasPrefix(line, "    ") && !strings.HasPrefix(line, "     ") {
 			t := strings.TrimSpace(line)
-			inDeps = t == "dependencies:"
-			if !inDeps {
-				// transitivePeerDependencies: or other — stop collecting deps
-				if t != "" && !strings.HasSuffix(t, ":") {
-					inDeps = false
-				}
-			}
+			// Optional dependencies are installed in production too. transitivePeerDependencies:
+			// and others are not dependencies of this package.
+			inDeps = t == "dependencies:" || t == "optionalDependencies:"
 			continue
 		}
 
@@ -710,7 +732,7 @@ func parsePnpmSnapshots(content string) map[string][]string {
 				continue
 			}
 			depName := strings.Trim(t[:colonIdx], "'\"")
-			depVer := t[colonIdx+2:]
+			depVer := strings.Trim(strings.TrimSpace(t[colonIdx+2:]), "'\"")
 			// Strip peer-dep suffix from version: "6.5.11(preact@10.24.3)" → "6.5.11"
 			if idx := strings.Index(depVer, "("); idx > 0 {
 				depVer = depVer[:idx]
@@ -725,21 +747,19 @@ func parsePnpmSnapshots(content string) map[string][]string {
 }
 
 // parsePnpmImporters extracts direct dependency info from the "importers:" section
-// of a pnpm-lock.yaml. Only the root importer (".") is considered.
+// of a pnpm-lock.yaml, which has one importer per project of a workspace, "." being the root.
 //
 // Returns:
-//   - directSet: names of all direct dependencies (dependencies: and devDependencies:
-//     combined), used to populate Package.Direct.
-//   - prodRootKeys: "name@version" keys (peer-dep suffix stripped) for dependencies:
-//     entries only — the roots used to compute which packages are reachable from a
-//     production-only install (see computeProdReachable). Empty when the lockfile has
-//     no "importers:" section (older v5/v6 format) or declares no prod dependencies;
-//     callers must treat that as "unknown" rather than "everything is dev-only".
+//   - directSet: names of the root's direct dependencies of every kind, used to populate
+//     Package.Direct.
+//   - prodRootKeys: "name@version" keys (peer-dep suffix stripped) of the production and
+//     optional dependencies of every project, any of which may be the one deployed — the
+//     roots of what a production-only install contains (see computeProdReachable).
 func parsePnpmImporters(content string) (directSet map[string]bool, prodRootKeys []string) {
 	directSet = make(map[string]bool)
 	inImporters := false
 	inRootImporter := false
-	section := ""     // "" | "dependencies" | "devDependencies"
+	section := ""     // "" | "dependencies" | "optionalDependencies" | "devDependencies"
 	pendingName := "" // name of the dependency whose "version:" line we're waiting for
 
 	scanner := bufio.NewScanner(strings.NewReader(content))
@@ -768,14 +788,11 @@ func parsePnpmImporters(content string) (directSet map[string]bool, prodRootKeys
 			pendingName = ""
 			continue
 		}
-		if !inRootImporter {
-			continue
-		}
 
-		// 4-space indent: section inside root importer
+		// 4-space indent: section inside an importer
 		if strings.HasPrefix(line, "    ") && !strings.HasPrefix(line, "     ") {
 			t := strings.TrimSpace(line)
-			if t == "dependencies:" || t == "devDependencies:" {
+			if t == "dependencies:" || t == "optionalDependencies:" || t == "devDependencies:" {
 				section = strings.TrimSuffix(t, ":")
 			} else {
 				section = ""
@@ -794,7 +811,7 @@ func parsePnpmImporters(content string) (directSet map[string]bool, prodRootKeys
 			name, _, _ := strings.Cut(strings.TrimSuffix(t, ":"), ": ")
 			name = strings.Trim(name, "'\"")
 			pendingName = name
-			if name != "" {
+			if name != "" && inRootImporter {
 				directSet[name] = true
 			}
 			continue
@@ -810,8 +827,11 @@ func parsePnpmImporters(content string) (directSet map[string]bool, prodRootKeys
 					version = version[:idx]
 				}
 				name, version := pnpmResolved(pendingName, version)
-				directSet[name] = true
-				if section == "dependencies" {
+				if inRootImporter {
+					directSet[name] = true
+				}
+				// Another project of the workspace ("link:../ui") is an importer of its own.
+				if section != "devDependencies" && !strings.HasPrefix(version, "link:") {
 					prodRootKeys = append(prodRootKeys, name+"@"+version)
 				}
 			}
@@ -831,8 +851,13 @@ func purlToSnapshotKey(purl string) string {
 // computeProdReachable performs a BFS over the snapshots dependency graph starting
 // from prodRootKeys, returning the full set of packages reachable from a
 // production-only (non-dev) install — i.e. what would survive `pnpm prune --prod`.
-func computeProdReachable(prodRootKeys []string, snapshotDeps map[string][]string) map[string]bool {
-	reachable := make(map[string]bool, len(prodRootKeys))
+//
+// known is false when that set cannot be trusted, and nothing may be called dev-only from it:
+// the lockfile has no graph (before lockfileVersion 9), declares no production dependency at
+// all, or the graph leads to a package it does not describe.
+func computeProdReachable(prodRootKeys []string, snapshotDeps map[string][]string) (reachable map[string]bool, known bool) {
+	known = len(prodRootKeys) > 0
+	reachable = make(map[string]bool, len(prodRootKeys))
 	queue := make([]string, 0, len(prodRootKeys))
 	for _, k := range prodRootKeys {
 		if !reachable[k] {
@@ -843,15 +868,18 @@ func computeProdReachable(prodRootKeys []string, snapshotDeps map[string][]strin
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
+		if _, described := snapshotDeps[cur]; !described {
+			known = false
+		}
 		for _, depPURL := range snapshotDeps[cur] {
 			depKey := purlToSnapshotKey(depPURL)
-			if !reachable[depKey] {
+			if !reachable[depKey] && !strings.Contains(depKey, "@link:") {
 				reachable[depKey] = true
 				queue = append(queue, depKey)
 			}
 		}
 	}
-	return reachable
+	return reachable, known
 }
 
 // npmGlobalFallback uses npm list -g --json to collect global packages.

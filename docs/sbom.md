@@ -38,7 +38,7 @@ The table below shows which metadata fields are populated for each lockfile sour
 | `package-lock.json` v1 | ✓ | — | — | — | △ ⁴ | — |
 | `yarn.lock` | ✓ | — | — | — | △ ⁴ | — |
 | `pnpm-lock.yaml` v9 | ✓ | ✓ | ✓ | ✓ | △ ⁴ | ✓ ¹⁴ |
-| `pnpm-lock.yaml` v5/v6 | ✓ | ✓ | — | ✓ | △ ⁴ | — |
+| `pnpm-lock.yaml` v5/v6 | ✓ | ✓ | — | ✓ | △ ⁴ | ✓ ¹⁴ |
 | `requirements.txt` | △ `==` only | ✓ | — | △ with `--hash=` | △ ⁵ | — |
 | `Pipfile.lock` | ✓ | ✓ | — | ✓ | △ ⁵ | ✓ ¹⁴ |
 | `poetry.lock` | ✓ | — ¹ | ✓ | — | △ ⁵ | — |
