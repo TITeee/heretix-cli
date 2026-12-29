@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
@@ -138,15 +139,15 @@ func parsePackageLock(path string, verbose bool) ([]inventory.Package, error) {
 
 	// v2/v3 format: "packages" field
 	if len(lockfile.Packages) > 0 {
-		// Pass 1: build name→version lookup (first occurrence wins for multi-version packages)
-		nameVer := make(map[string]string, len(lockfile.Packages))
+		// Pass 1: build installed name→PURL lookup (first occurrence wins for multi-version packages)
+		namePURL := make(map[string]string, len(lockfile.Packages))
 		for key, entry := range lockfile.Packages {
 			if key == "" || entry.Version == "" {
 				continue
 			}
 			name := pkgNameFromPath(key)
-			if _, exists := nameVer[name]; !exists {
-				nameVer[name] = entry.Version
+			if _, exists := namePURL[name]; !exists {
+				namePURL[name] = npmDepPURL(entry.packageName(name), entry.Version)
 			}
 		}
 
@@ -177,8 +178,8 @@ func parsePackageLock(path string, verbose bool) ([]inventory.Package, error) {
 			// Resolve requires → PURLs (best-effort; unresolved names are skipped)
 			var deps []string
 			for depName := range entry.Requires {
-				if depVer, ok := nameVer[depName]; ok {
-					deps = append(deps, npmDepPURL(depName, depVer))
+				if purl, ok := namePURL[depName]; ok {
+					deps = append(deps, purl)
 				}
 			}
 
@@ -188,7 +189,7 @@ func parsePackageLock(path string, verbose bool) ([]inventory.Package, error) {
 			}
 
 			pkgs = append(pkgs, inventory.Package{
-				Name:       name,
+				Name:       entry.packageName(name),
 				Version:    entry.Version,
 				RawVersion: entry.Version,
 				Ecosystem:  "npm",
@@ -237,12 +238,22 @@ func npmDepPURL(name, version string) string {
 }
 
 type packageLockEntry struct {
+	Name            string            `json:"name"` // only when it differs from the directory: an alias, or a workspace
 	Version         string            `json:"version"`
 	Integrity       string            `json:"integrity"`
 	Requires        map[string]string `json:"requires"`
 	Dependencies    map[string]string `json:"dependencies"`
 	DevDependencies map[string]string `json:"devDependencies"`
 	Dev             bool              `json:"dev"` // true when only reachable via devDependencies (npm computes this itself)
+}
+
+// packageName is the package's own name, the one advisories use. It is not the directory's
+// (installed) for an alias: "node_modules/string-width-cjs" can hold string-width.
+func (e packageLockEntry) packageName(installed string) string {
+	if e.Name != "" {
+		return e.Name
+	}
+	return installed
 }
 
 type packageLockDep struct {
@@ -255,10 +266,14 @@ func flattenDeps(prefix string, deps map[string]packageLockDep, location string)
 	var pkgs []inventory.Package
 	for name, dep := range deps {
 		if dep.Version != "" {
+			pkgName, version := name, dep.Version
+			if realName, realVersion, ok := npmAliasTarget(version); ok {
+				pkgName, version = realName, realVersion
+			}
 			pkgs = append(pkgs, inventory.Package{
-				Name:       name,
-				Version:    dep.Version,
-				RawVersion: dep.Version,
+				Name:       pkgName,
+				Version:    version,
+				RawVersion: version,
 				Ecosystem:  "npm",
 				Source:     "package-lock.json",
 				Location:   location,
@@ -396,10 +411,8 @@ func parseYarnDescriptor(d string) (name, rng string, local bool) {
 		return "", "", false
 	}
 	name, rng = d[:idx], d[idx+1:]
-	if target, ok := strings.CutPrefix(rng, "npm:"); ok {
-		if at := strings.LastIndex(target, "@"); at > 0 {
-			return target[:at], target[at+1:], false
-		}
+	if realName, realRange, ok := npmAliasTarget(rng); ok {
+		return realName, realRange, false
 	}
 	for _, protocol := range []string{"workspace:", "link:", "portal:"} {
 		if strings.HasPrefix(rng, protocol) {
@@ -407,6 +420,21 @@ func parseYarnDescriptor(d string) (name, rng string, local bool) {
 		}
 	}
 	return name, rng, false
+}
+
+// npmAliasTarget splits the target of an aliased dependency ("npm:string-width@^4.2.0") into
+// the real package's name and what follows it. ok is false for anything else, a plain
+// "npm:^4.2.0" included.
+func npmAliasTarget(spec string) (name, version string, ok bool) {
+	target, found := strings.CutPrefix(spec, "npm:")
+	if !found {
+		return "", "", false
+	}
+	at := strings.LastIndex(target, "@")
+	if at <= 0 {
+		return "", "", false
+	}
+	return target[:at], target[at+1:], true
 }
 
 // parsePnpmLock parses a pnpm-lock.yaml file (v5/v6/v9 formats).
@@ -436,12 +464,19 @@ func parsePnpmLock(path string, verbose bool) ([]inventory.Package, error) {
 	var cur pnpmEntry
 	var pkgs []inventory.Package
 	inPackages := false
+	slashKeys := pnpmHasSlashKeys(string(data))
+	entries, read := 0, 0
 
 	lockfileDir := filepath.Dir(path)
 	flushPnpm := func() {
 		if cur.name != "" && cur.version != "" {
+			read++
 			key := cur.name + "@" + cur.version
-			isDirect := directSet[cur.name]
+			// Unknown when the lockfile lists its direct dependencies in a way not read here.
+			var direct *bool
+			if len(directSet) > 0 {
+				direct = inventory.BoolPtr(directSet[cur.name])
+			}
 			deps := snapshotDeps[key]
 			scope := ""
 			if knowsProdScope && !prodReachable[key] {
@@ -454,7 +489,7 @@ func parsePnpmLock(path string, verbose bool) ([]inventory.Package, error) {
 				Ecosystem:  "npm",
 				Source:     "pnpm-lock.yaml",
 				Location:   path,
-				Direct:     inventory.BoolPtr(isDirect),
+				Direct:     direct,
 				Integrity:  cur.integrity,
 				Deps:       deps,
 				License:    readNodeModuleLicense(lockfileDir, cur.name),
@@ -486,8 +521,17 @@ func parsePnpmLock(path string, verbose bool) ([]inventory.Package, error) {
 		// Package key lines: indented with exactly 2 spaces, end with ":"
 		if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") {
 			trimmed := strings.TrimSpace(line)
+			if slashKeys {
+				if key, ok := strings.CutSuffix(trimmed, ":"); ok {
+					flushPnpm()
+					entries++
+					cur.name, cur.version = parsePnpmSlashKey(strings.Trim(key, `'"`))
+				}
+				continue
+			}
 			if strings.HasSuffix(trimmed, ":") && strings.Contains(trimmed, "@") {
 				flushPnpm()
+				entries++
 				key := strings.TrimSuffix(trimmed, ":")
 				key = strings.Trim(key, "'")
 				key = strings.TrimPrefix(key, "/")
@@ -503,8 +547,16 @@ func parsePnpmLock(path string, verbose bool) ([]inventory.Package, error) {
 		}
 
 		// Property lines: indented with 4 spaces inside a package block
-		if strings.HasPrefix(line, "    ") && !strings.HasPrefix(line, "     ") && cur.name != "" {
+		if strings.HasPrefix(line, "    ") && !strings.HasPrefix(line, "     ") && (cur.name != "" || slashKeys) {
 			trimmed := strings.TrimSpace(line)
+			// A package from git or a tarball has no name and version in its key, but as fields.
+			if slashKeys {
+				if v, ok := strings.CutPrefix(trimmed, "name: "); ok {
+					cur.name = strings.Trim(v, `'"`)
+				} else if v, ok := strings.CutPrefix(trimmed, "version: "); ok {
+					cur.version = strings.Trim(v, `'"`)
+				}
+			}
 			// Standalone:  "integrity: sha512-..."
 			if strings.HasPrefix(trimmed, "integrity: ") {
 				cur.integrity = strings.TrimPrefix(trimmed, "integrity: ")
@@ -519,11 +571,62 @@ func parsePnpmLock(path string, verbose bool) ([]inventory.Package, error) {
 		}
 	}
 	flushPnpm()
+	if read < entries {
+		log.Printf("Warning: %d of %d entries in %s could not be read, so those packages are not listed", entries-read, entries, path)
+	}
 
 	if verbose {
 		log.Printf("[npm] parsed %d packages from %s", len(pkgs), path)
 	}
 	return pkgs, scanner.Err()
+}
+
+// pnpmHasSlashKeys reports whether a pnpm-lock.yaml writes its package keys as "/name/1.0.0",
+// as pnpm 7 and earlier did (lockfileVersion 5.x and below), rather than "name@1.0.0".
+func pnpmHasSlashKeys(content string) bool {
+	for line := range strings.Lines(content) {
+		if v, ok := strings.CutPrefix(line, "lockfileVersion:"); ok {
+			major, _, _ := strings.Cut(strings.Trim(strings.TrimSpace(v), `'"`), ".")
+			n, err := strconv.Atoi(major)
+			return err == nil && n < 6
+		}
+	}
+	return false
+}
+
+// parsePnpmSlashKey splits a package key of lockfileVersion 5.x:
+//
+//	/lodash/4.17.21                                  →  lodash, 4.17.21
+//	/@babel/core/7.16.0_supports-color@8.1.1         →  @babel/core, 7.16.0
+//	registry.example.com/lodash/4.17.21              →  lodash, 4.17.21
+//
+// Both are "" for a package from elsewhere ("github.com/user/repo/<commit>", "file:x.tgz"),
+// whose entry names it in fields of its own.
+func parsePnpmSlashKey(key string) (name, version string) {
+	_, rest, ok := strings.Cut(key, "/") // the registry's host, empty for the default one
+	if !ok {
+		return "", ""
+	}
+	parts := strings.Split(rest, "/")
+	if strings.HasPrefix(rest, "@") && len(parts) == 3 {
+		name, version = parts[0]+"/"+parts[1], parts[2]
+	} else if !strings.HasPrefix(rest, "@") && len(parts) == 2 {
+		name, version = parts[0], parts[1]
+	}
+	version, _, _ = strings.Cut(version, "_") // peer dependencies
+	if name == "" || version == "" || version[0] < '0' || version[0] > '9' {
+		return "", ""
+	}
+	return name, version
+}
+
+// pnpmResolved returns the "name" and "version" of the package a dependency resolved to. An
+// alias names the real package in its version ("string-width-cjs: string-width@4.2.3").
+func pnpmResolved(name, version string) (string, string) {
+	if at := strings.LastIndex(version, "@"); at > 0 && at+1 < len(version) && !strings.Contains(version, ":") {
+		return version[:at], version[at+1:]
+	}
+	return name, version
 }
 
 // parsePnpmSnapshots extracts the resolved dependency graph from the "snapshots:" section
@@ -614,7 +717,7 @@ func parsePnpmSnapshots(content string) map[string][]string {
 			}
 			depVer = strings.TrimSpace(depVer)
 			if depName != "" && depVer != "" {
-				depsMap[currentKey] = append(depsMap[currentKey], npmDepPURL(depName, depVer))
+				depsMap[currentKey] = append(depsMap[currentKey], npmDepPURL(pnpmResolved(depName, depVer)))
 			}
 		}
 	}
@@ -687,7 +790,8 @@ func parsePnpmImporters(content string) (directSet map[string]bool, prodRootKeys
 		// 6-space indent: individual dependency entry, e.g. "react:"
 		if strings.HasPrefix(line, "      ") && !strings.HasPrefix(line, "       ") {
 			t := strings.TrimSpace(line)
-			name := strings.TrimSuffix(t, ":")
+			// lockfileVersion 5.x has the version on the same line ("react: 17.0.2").
+			name, _, _ := strings.Cut(strings.TrimSuffix(t, ":"), ": ")
 			name = strings.Trim(name, "'\"")
 			pendingName = name
 			if name != "" {
@@ -699,13 +803,17 @@ func parsePnpmImporters(content string) (directSet map[string]bool, prodRootKeys
 		// 8-space indent: "specifier:"/"version:" lines under a dependency entry
 		if pendingName != "" && strings.HasPrefix(line, "        ") && !strings.HasPrefix(line, "         ") {
 			t := strings.TrimSpace(line)
-			if version, ok := strings.CutPrefix(t, "version: "); ok && section == "dependencies" {
+			if version, ok := strings.CutPrefix(t, "version: "); ok {
 				version = strings.Trim(version, "'\"")
 				// Strip peer-dep suffix: "4.1.10(@types/node@25.0.8)" → "4.1.10"
 				if idx := strings.Index(version, "("); idx > 0 {
 					version = version[:idx]
 				}
-				prodRootKeys = append(prodRootKeys, pendingName+"@"+version)
+				name, version := pnpmResolved(pendingName, version)
+				directSet[name] = true
+				if section == "dependencies" {
+					prodRootKeys = append(prodRootKeys, name+"@"+version)
+				}
 			}
 		}
 	}
