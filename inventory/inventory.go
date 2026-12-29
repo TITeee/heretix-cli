@@ -117,7 +117,7 @@ func scopeRequired(p Package) bool {
 }
 
 // CategoryOSManaged marks a language package (PyPI, npm, Go, Maven, ...) whose
-// evidence file an rpm/deb/apk package installed — python3-urllib3's
+// evidence file an rpm/deb/apk package of the distributor installed — python3-urllib3's
 // site-packages copy of urllib3, the npm bundled inside the nodejs rpm. Matched
 // at its upstream version it ignores the fixes the distro backports into its
 // own release, so its findings belong to that OS package; it is never sent for

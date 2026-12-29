@@ -22,9 +22,12 @@ var osPackageSources = map[string]bool{"rpm": true, "dpkg": true, "apk-db": true
 // a package pip or npm installed next to the distro's — same directory or not
 // — is left alone.
 //
+// Files of an OS package from outside the distributor (docker-ce, jenkins) are
+// left alone too: no distributor advisory covers what is inside them.
+//
 // It is a no-op when scanPath has no OS package database (a project directory).
 func markOSManaged(pkgs []inventory.Package, scanPath string, verbose bool) {
-	owned := osOwnedFiles(scanPath, verbose)
+	owned := distributorFiles(scanPath, verbose)
 	if len(owned) == 0 {
 		return
 	}
@@ -40,7 +43,7 @@ func markOSManaged(pkgs []inventory.Package, scanPath string, verbose bool) {
 		}
 	}
 	if verbose {
-		log.Printf("[ownership] %d language packages are owned by OS packages", marked)
+		log.Printf("[ownership] %d language packages are owned by the distributor's packages", marked)
 	}
 }
 
@@ -68,12 +71,17 @@ func rootRelative(path, scanPath string) string {
 	return p
 }
 
-// osOwnedFiles returns every path an installed rpm, dpkg or apk package owns,
-// as recorded by its package database under scanPath.
-func osOwnedFiles(scanPath string, verbose bool) map[string]bool {
-	owned := map[string]bool{}
-	for p := range osFileOwners(scanPath, verbose) {
-		owned[p] = true
+// distributorFiles returns every path an installed rpm, dpkg or apk package of
+// the distributor owns, as recorded by its package database under scanPath.
+// Packages from outside the distributor are left out (see publisher.go); apk
+// records no publisher, so every apk package counts as the distributor's.
+func distributorFiles(scanPath string, verbose bool) map[string]bool {
+	owners, outside := osFileOwnership(scanPath, verbose)
+	owned := make(map[string]bool, len(owners))
+	for p, owner := range owners {
+		if !outside[owner] || (strings.HasPrefix(owner, "dpkg\x00") && sharedDistPackages(p)) {
+			owned[p] = true
+		}
 	}
 	return owned
 }
@@ -82,7 +90,14 @@ func osOwnedFiles(scanPath string, verbose bool) map[string]bool {
 // it, as an ownerKey. A file two packages list (rare: a directory, a shared
 // documentation file) keeps the first.
 func osFileOwners(scanPath string, verbose bool) map[string]string {
-	owners := map[string]string{}
+	owners, _ := osFileOwnership(scanPath, verbose)
+	return owners
+}
+
+// osFileOwnership returns osFileOwners' map and the ownerKeys of the packages
+// that come from outside the distributor.
+func osFileOwnership(scanPath string, verbose bool) (owners map[string]string, outside map[string]bool) {
+	owners = map[string]string{}
 	add := func(p, owner string) {
 		if p == "" {
 			return
@@ -104,10 +119,11 @@ func osFileOwners(scanPath string, verbose bool) map[string]string {
 			}
 		}
 	}
-	addRPMFiles(scanPath, add, verbose)
+	outside = dpkgOutsidePackages(scanPath, verbose)
+	addRPMFiles(scanPath, add, outside, verbose)
 	addDpkgFiles(scanPath, add, verbose)
 	addAPKFiles(scanPath, add, verbose)
-	return owners
+	return owners, outside
 }
 
 // ownerKey identifies an installed OS package the way its package database's
@@ -121,7 +137,9 @@ func ownerKey(source, name, version string) string {
 	return source + "\x00" + name
 }
 
-func addRPMFiles(scanPath string, add func(path, owner string), verbose bool) {
+// addRPMFiles reads the RPM database's file lists, and records in outside the
+// packages that come from outside the distributor.
+func addRPMFiles(scanPath string, add func(path, owner string), outside map[string]bool, verbose bool) {
 	opened, _, err := openRPMDatabase(scanPath, verbose)
 	if err != nil {
 		if verbose {
@@ -134,12 +152,16 @@ func addRPMFiles(scanPath string, add func(path, owner string), verbose bool) {
 	}
 	defer opened.db.Close()
 	entries := opened.entries
+	osID, _ := parseOSRelease(scanPath)
 	for _, e := range entries {
+		owner := ownerKey("rpm", e.Name, rpmEvr(e.Epoch, e.Version, e.Release))
+		if rpmFromOutside(osID, e.Vendor) {
+			outside[owner] = true
+		}
 		files, err := e.InstalledFileNames()
 		if err != nil {
 			continue
 		}
-		owner := ownerKey("rpm", e.Name, rpmEvr(e.Epoch, e.Version, e.Release))
 		for _, f := range files {
 			add(f, owner)
 		}

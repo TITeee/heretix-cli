@@ -66,7 +66,7 @@ func TestMarkOSManaged_NoPackageDatabaseIsANoOp(t *testing.T) {
 	}
 }
 
-func TestOSOwnedFiles_ReadsAPKDatabase(t *testing.T) {
+func TestDistributorFiles_ReadsAPKDatabase(t *testing.T) {
 	root := t.TempDir()
 	db := filepath.Join(root, "lib", "apk", "db")
 	mustMkdirAll(t, db)
@@ -74,7 +74,7 @@ func TestOSOwnedFiles_ReadsAPKDatabase(t *testing.T) {
 		"P:py3-urllib3\nV:1.26.18-r0\nF:usr\nF:usr/lib/python3.12/site-packages/urllib3-1.26.18.dist-info\nR:METADATA\nR:RECORD\n\n"+
 			"P:musl\nV:1.2.5-r0\nF:lib\nR:ld-musl-x86_64.so.1\n")
 
-	owned := osOwnedFiles(root, false)
+	owned := distributorFiles(root, false)
 	for _, p := range []string{
 		"/usr/lib/python3.12/site-packages/urllib3-1.26.18.dist-info/METADATA",
 		"/usr/lib/python3.12/site-packages/urllib3-1.26.18.dist-info/RECORD",
