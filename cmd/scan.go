@@ -84,7 +84,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 
 	apiKey, err := resolveAPIKey(scanAPIKey)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, "Error: %v\n", err)
 		os.Exit(2)
 	}
 
@@ -146,9 +146,9 @@ func runScan(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	fmt.Fprintf(os.Stderr, "Collected %d packages\n", len(inv.Packages))
+	fmt.Fprintf(stderr, "Collected %d packages\n", len(inv.Packages))
 	noteInstalledPrograms(inv)
-	fmt.Fprintf(os.Stderr, "Checking against %s...\n", scanAPIURL)
+	fmt.Fprintf(stderr, "Checking against %s...\n", scanAPIURL)
 
 	opts := checker.Options{
 		APIURL:      scanAPIURL,
@@ -161,8 +161,8 @@ func runScan(cmd *cobra.Command, args []string) error {
 
 	result, err := checker.Check(ctx, inv, opts)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: API check failed: %v\n", err)
-		fmt.Fprintf(os.Stderr, "Please verify --api-url (%s) is correct and the API is running.\n", scanAPIURL)
+		fmt.Fprintf(stderr, "Error: API check failed: %v\n", err)
+		fmt.Fprintf(stderr, "Please verify --api-url (%s) is correct and the API is running.\n", scanAPIURL)
 		os.Exit(2)
 	}
 	if len(result.Results) == 0 && len(result.Errors) > 0 {
@@ -171,19 +171,19 @@ func runScan(cmd *cobra.Command, args []string) error {
 	}
 
 	if failed := failedCollectors(inv); failed != "" {
-		fmt.Fprintf(os.Stderr, "Warning: the results are incomplete. Reading %s failed (see above); any findings in those packages are missing, so the exit code is 2.\n", failed)
+		fmt.Fprintf(stderr, "Warning: the results are incomplete. Reading %s failed (see above); any findings in those packages are missing, so the exit code is 2.\n", failed)
 	}
 	if localErr != nil {
-		fmt.Fprintln(os.Stderr, termsafe.Text(localChecksWarning(localErr)))
+		fmt.Fprintln(stderr, termsafe.Text(localChecksWarning(localErr)))
 	}
 	if w := incompleteWarning(result); w != "" {
-		fmt.Fprintln(os.Stderr, termsafe.Text(w))
+		fmt.Fprintln(stderr, termsafe.Text(w))
 	}
 	for _, w := range truncatedWarnings(result) {
-		fmt.Fprintln(os.Stderr, termsafe.Text(w))
+		fmt.Fprintln(stderr, termsafe.Text(w))
 	}
 	for _, w := range coverageWarnings(result) {
-		fmt.Fprintln(os.Stderr, termsafe.Text(w))
+		fmt.Fprintln(stderr, termsafe.Text(w))
 	}
 
 	scanLabel := scanScanPath
@@ -219,7 +219,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 }
 
 func collectFromFilesystem(root string, skip []string) (*inventory.Inventory, error) {
-	fmt.Fprintf(os.Stderr, "Scanning packages (scan-path: %s)...\n", scanPathLabel(scanScanPath, root))
+	fmt.Fprintf(stderr, "Scanning packages (scan-path: %s)...\n", scanPathLabel(scanScanPath, root))
 	describeCollectors(scanOnly, scanSkip)
 	inv, err := collector.CollectAll(root, skip, scanVerbose, false, nil)
 	if err != nil {
@@ -244,16 +244,16 @@ func collectFromImages(ctx context.Context, intr *interruptHandler, skip []strin
 	var combinedInv *inventory.Inventory
 
 	for _, imageRef := range images {
-		fmt.Fprintf(os.Stderr, "Loading image %s...\n", termsafe.Text(imageRef))
+		fmt.Fprintf(stderr, "Loading image %s...\n", termsafe.Text(imageRef))
 		rootfs, info, cleanup, err := container.ExtractImageWith(ctx, imageRef, container.Options{Platform: scanPlatform, Verbose: scanVerbose})
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("extract image %s: %w", imageRef, err)
 		}
 		if info.Notice != "" {
-			fmt.Fprintf(os.Stderr, "Note: %s\n", info.Notice)
+			fmt.Fprintf(stderr, "Note: %s\n", info.Notice)
 		}
 
-		fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", termsafe.Text(imageRef), platformSuffix(info.Platform))
+		fmt.Fprintf(stderr, "Scanning image %s%s...\n", termsafe.Text(imageRef), platformSuffix(info.Platform))
 		release := intr.onInterrupt(cleanup)
 		var inv *inventory.Inventory
 		intr.walk(func() {

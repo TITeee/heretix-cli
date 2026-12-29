@@ -83,9 +83,9 @@ func imagesToScan(image, dockerfile string) ([]string, error) {
 		return nil, fmt.Errorf("--dockerfile %s: %w", dockerfile, err)
 	}
 	if base == "" {
-		fmt.Fprintln(os.Stderr, "Dockerfile base image is scratch: there is no base image to scan")
+		fmt.Fprintln(stderr, "Dockerfile base image is scratch: there is no base image to scan")
 		return images, nil
 	}
-	fmt.Fprintf(os.Stderr, "Dockerfile base image detected: %s\n", termsafe.Text(base))
+	fmt.Fprintf(stderr, "Dockerfile base image detected: %s\n", termsafe.Text(base))
 	return append(images, base), nil
 }

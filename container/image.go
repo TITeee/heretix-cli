@@ -20,6 +20,10 @@ import (
 	"github.com/moby/moby/client"
 )
 
+// stderr is where this package writes its messages, which hold names from the image and a
+// registry's answers.
+var stderr = termsafe.Writer(os.Stderr)
+
 // DefaultPlatform is the platform pulled from a registry when none is asked for.
 // It is what the registry library would pick on its own, spelled out so that it is
 // said in the open (see Info.Notice) and not left to a default nobody sees.
@@ -96,7 +100,7 @@ func ExtractImageWith(ctx context.Context, imageRef string, opts Options) (strin
 	cleanup := func() { os.RemoveAll(dir) }
 
 	if opts.Verbose {
-		fmt.Fprintf(os.Stderr, "[container] extracting layers to %s...\n", dir)
+		fmt.Fprintf(stderr, "[container] extracting layers to %s...\n", dir)
 	}
 
 	if err := extractLayers(img, dir, opts.Verbose); err != nil {
@@ -123,7 +127,7 @@ func loadImage(ctx context.Context, ref name.Reference, want *v1.Platform, verbo
 	case err != nil:
 		reason = "the Docker daemon is not reachable or does not have the image (" + shortError(err) + ")"
 		if verbose {
-			fmt.Fprintf(os.Stderr, "[container] daemon unavailable (%v), pulling from registry...\n", err)
+			fmt.Fprintf(stderr, "[container] daemon unavailable (%v), pulling from registry...\n", err)
 		}
 	case want != nil && !platformMatches(img, want):
 		reason = fmt.Sprintf("the image in the Docker daemon is %s, not the %s asked for", platformOf(img), platformString(want))
@@ -134,7 +138,7 @@ func loadImage(ctx context.Context, ref name.Reference, want *v1.Platform, verbo
 		img = nil
 	default:
 		if verbose {
-			fmt.Fprintf(os.Stderr, "[container] loaded %s from local Docker daemon\n", ref)
+			fmt.Fprintf(stderr, "[container] loaded %s from local Docker daemon\n", ref)
 		}
 		return img, Info{Platform: platformOf(img)}, nil
 	}
@@ -158,7 +162,7 @@ func loadImage(ctx context.Context, ref name.Reference, want *v1.Platform, verbo
 		return nil, Info{}, fmt.Errorf("not found locally or in registry: %w", err)
 	}
 	if verbose {
-		fmt.Fprintf(os.Stderr, "[container] pulled %s from registry\n", ref)
+		fmt.Fprintf(stderr, "[container] pulled %s from registry\n", ref)
 	}
 	notice := fmt.Sprintf("%s: %s, so it was pulled from the registry for %s.", ref, reason, platformString(pull))
 	if want == nil {
@@ -177,7 +181,7 @@ func loadImage(ctx context.Context, ref name.Reference, want *v1.Platform, verbo
 func daemonImageReadable(img v1.Image, verbose bool) bool {
 	if _, err := img.Digest(); err != nil {
 		if verbose {
-			fmt.Fprintf(os.Stderr, "[container] the daemon's export of the image is unreadable (%v), pulling from registry...\n", err)
+			fmt.Fprintf(stderr, "[container] the daemon's export of the image is unreadable (%v), pulling from registry...\n", err)
 		}
 		return false
 	}
@@ -313,10 +317,10 @@ func extractLayers(img v1.Image, destDir string, verbose bool) error {
 		return err
 	}
 	if len(left) > 0 {
-		fmt.Fprintf(os.Stderr, "Warning: entries of the image that could not be extracted and were not scanned: %d, the first: %s\n", len(left), termsafe.Text(left[0]))
+		fmt.Fprintf(stderr, "Warning: entries of the image that could not be extracted and were not scanned: %d, the first: %s\n", len(left), termsafe.Text(left[0]))
 		if verbose {
 			for _, l := range left {
-				fmt.Fprintf(os.Stderr, "[container] not extracted: %s\n", termsafe.Text(l))
+				fmt.Fprintf(stderr, "[container] not extracted: %s\n", termsafe.Text(l))
 			}
 		}
 	}

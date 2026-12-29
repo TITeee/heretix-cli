@@ -18,6 +18,10 @@ import (
 // at "dev" since no linker flag is passed.
 var version = "dev"
 
+// stderr is where every command writes its messages. They hold text that others chose (a
+// server's answer, a file's name), so nothing in this package writes to os.Stderr itself.
+var stderr = termsafe.Writer(os.Stderr)
+
 var rootCmd = &cobra.Command{
 	Use:     "heretix-cli",
 	Version: version,
@@ -30,11 +34,11 @@ to find known vulnerabilities.`,
 // Execute runs the root command.
 func Execute() {
 	// What collectors log names the files they read, and those names are not ours.
-	log.SetOutput(termsafe.Writer(os.Stderr))
-	collector.Progress = termsafe.Writer(os.Stderr)
-	rootCmd.SetErr(termsafe.Writer(os.Stderr))
+	log.SetOutput(stderr)
+	collector.Progress = stderr
+	rootCmd.SetErr(stderr)
 	if err := rootCmd.Execute(); err != nil {
-		fmt.Fprintln(termsafe.Writer(os.Stderr), err)
+		fmt.Fprintln(stderr, err)
 		os.Exit(2)
 	}
 }
@@ -133,19 +137,19 @@ func localChecksWarning(failed error) string {
 // wrong or stopped API.
 func explainCheckFailure(r *checker.CheckResult, apiURL string) {
 	for _, e := range r.Errors {
-		fmt.Fprintf(os.Stderr, "Error: %s\n", termsafe.Text(e))
+		fmt.Fprintf(stderr, "Error: %s\n", termsafe.Text(e))
 	}
 	switch {
 	case isAuthError(r.Errors):
-		fmt.Fprintln(os.Stderr, "Authentication failed: please set --api-key or HERETIX_API_KEY.")
+		fmt.Fprintln(stderr, "Authentication failed: please set --api-key or HERETIX_API_KEY.")
 	case r.Unchecked < r.Queried:
 		// Some batches got through, so the API is up and the URL is right.
-		fmt.Fprintln(os.Stderr, incompleteWarning(r))
+		fmt.Fprintln(stderr, incompleteWarning(r))
 	case isRateLimited(r.Errors):
-		fmt.Fprintln(os.Stderr, "heretix-api kept refusing the batch searches (429) even after retries: other clients may be using it. "+
+		fmt.Fprintln(stderr, "heretix-api kept refusing the batch searches (429) even after retries: other clients may be using it. "+
 			"Try again later, or raise BATCH_SEARCH_MAX_CONCURRENT / RATE_LIMIT_BATCH_MAX on heretix-api.")
 	default:
-		fmt.Fprintf(os.Stderr, "Please verify --api-url (%s) is correct and the API is running.\n", apiURL)
+		fmt.Fprintf(stderr, "Please verify --api-url (%s) is correct and the API is running.\n", apiURL)
 	}
 }
 
@@ -176,8 +180,8 @@ func noteInstalledPrograms(inv *inventory.Inventory) {
 	switch n := len(inv.Programs); n {
 	case 0:
 	case 1:
-		fmt.Fprintln(os.Stderr, "1 installed program listed, not checked for vulnerabilities")
+		fmt.Fprintln(stderr, "1 installed program listed, not checked for vulnerabilities")
 	default:
-		fmt.Fprintf(os.Stderr, "%d installed programs listed, not checked for vulnerabilities\n", n)
+		fmt.Fprintf(stderr, "%d installed programs listed, not checked for vulnerabilities\n", n)
 	}
 }

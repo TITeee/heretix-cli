@@ -73,7 +73,7 @@ func (h *interruptHandler) handle() {
 	for _, c := range cleanups {
 		c()
 	}
-	fmt.Fprintln(os.Stderr, "\nInterrupted.")
+	fmt.Fprintln(stderr, "\nInterrupted.")
 	exitProcess(interruptExitCode)
 }
 

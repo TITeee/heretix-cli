@@ -135,6 +135,26 @@ func TestSubmit(t *testing.T) {
 			t.Errorf("error %q should mention the status and GitHub's message", err.Error())
 		}
 	})
+
+	t.Run("does not follow a redirect", func(t *testing.T) {
+		followed := false
+		other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed = true }))
+		defer other.Close()
+		for _, status := range []int{301, 302, 307, 308} {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, other.URL, status)
+			}))
+			withAPIBaseURL(t, server.URL)
+			err := Submit(&Snapshot{}, "token", "owner/repo")
+			server.Close()
+			if err == nil || !strings.Contains(err.Error(), "redirect") {
+				t.Errorf("%d: error %v should mention the redirect", status, err)
+			}
+		}
+		if followed {
+			t.Error("the redirect was followed")
+		}
+	})
 }
 
 // withAPIBaseURL points Submit at a test server for the duration of the

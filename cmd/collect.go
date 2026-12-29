@@ -78,7 +78,7 @@ func runCollect(cmd *cobra.Command, args []string) error {
 	}
 
 	if collectFormat != "cyclonedx" {
-		fmt.Fprintf(os.Stderr, "Error: --format %s is not supported. The heretix inventory JSON (--format json) has been removed: collect writes a CycloneDX SBOM, which check, submit and upload read.\n", collectFormat)
+		fmt.Fprintf(stderr, "Error: --format %s is not supported. The heretix inventory JSON (--format json) has been removed: collect writes a CycloneDX SBOM, which check, submit and upload read.\n", collectFormat)
 		os.Exit(2)
 	}
 
@@ -110,7 +110,7 @@ func runCollect(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "Scanning packages (scan-path: %s)...\n", scanPathLabel(collectScanPath, root))
+	fmt.Fprintf(stderr, "Scanning packages (scan-path: %s)...\n", scanPathLabel(collectScanPath, root))
 	describeCollectors(collectOnly, collectSkip)
 
 	_, intr, stop := interruptContext()
@@ -134,7 +134,7 @@ func runCollect(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	fmt.Fprintf(os.Stderr, "Collected %d packages -> %s\n", len(inv.Packages), out)
+	fmt.Fprintf(stderr, "Collected %d packages -> %s\n", len(inv.Packages), out)
 	noteInstalledPrograms(inv)
 	return incompleteSBOM(inv, out)
 }
@@ -153,16 +153,16 @@ func runCollectWithImage(skip []string) error {
 
 	var primaryDigest, primaryPlatform string
 	for _, imageRef := range images {
-		fmt.Fprintf(os.Stderr, "Loading image %s...\n", termsafe.Text(imageRef))
+		fmt.Fprintf(stderr, "Loading image %s...\n", termsafe.Text(imageRef))
 		rootfs, info, cleanup, err := container.ExtractImageWith(ctx, imageRef, container.Options{Platform: collectPlatform, Verbose: collectVerbose})
 		if err != nil {
 			return fmt.Errorf("extract image %s: %w", imageRef, err)
 		}
 		if info.Notice != "" {
-			fmt.Fprintf(os.Stderr, "Note: %s\n", info.Notice)
+			fmt.Fprintf(stderr, "Note: %s\n", info.Notice)
 		}
 
-		fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", termsafe.Text(imageRef), platformSuffix(info.Platform))
+		fmt.Fprintf(stderr, "Scanning image %s%s...\n", termsafe.Text(imageRef), platformSuffix(info.Platform))
 		release := intr.onInterrupt(cleanup)
 		var inv *inventory.Inventory
 		intr.walk(func() { inv, err = collector.CollectAll(rootfs, skip, collectVerbose, true, info.Env) })
@@ -197,7 +197,7 @@ func runCollectWithImage(skip []string) error {
 		return err
 	}
 
-	fmt.Fprintf(os.Stderr, "Collected %d packages -> %s\n", len(combinedInv.Packages), out)
+	fmt.Fprintf(stderr, "Collected %d packages -> %s\n", len(combinedInv.Packages), out)
 	return incompleteSBOM(combinedInv, out)
 }
 

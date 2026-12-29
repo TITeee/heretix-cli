@@ -56,14 +56,14 @@ func runCheck(cmd *cobra.Command, args []string) error {
 
 	apiKey, err := resolveAPIKey(checkAPIKey)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		fmt.Fprintf(stderr, "Error: %v\n", err)
 		os.Exit(2)
 	}
 
 	filePath := args[0]
 	inv, err := loadSBOM(filePath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: cannot read %s: %v\n", filePath, err)
+		fmt.Fprintf(stderr, "Error: cannot read %s: %v\n", filePath, err)
 		os.Exit(2)
 	}
 
@@ -79,7 +79,7 @@ func runCheck(cmd *cobra.Command, args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 
-	fmt.Fprintf(os.Stderr, "Checking %d packages against %s...\n", len(inv.Packages), checkAPIURL)
+	fmt.Fprintf(stderr, "Checking %d packages against %s...\n", len(inv.Packages), checkAPIURL)
 	noteInstalledPrograms(inv)
 
 	opts := checker.Options{
@@ -93,8 +93,8 @@ func runCheck(cmd *cobra.Command, args []string) error {
 
 	result, err := checker.Check(ctx, inv, opts)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: API check failed: %v\n", err)
-		fmt.Fprintf(os.Stderr, "Please verify --api-url (%s) is correct and the API is running.\n", checkAPIURL)
+		fmt.Fprintf(stderr, "Error: API check failed: %v\n", err)
+		fmt.Fprintf(stderr, "Please verify --api-url (%s) is correct and the API is running.\n", checkAPIURL)
 		os.Exit(2)
 	}
 	if len(result.Results) == 0 && len(result.Errors) > 0 {
@@ -103,13 +103,13 @@ func runCheck(cmd *cobra.Command, args []string) error {
 	}
 
 	if w := incompleteWarning(result); w != "" {
-		fmt.Fprintln(os.Stderr, termsafe.Text(w))
+		fmt.Fprintln(stderr, termsafe.Text(w))
 	}
 	for _, w := range truncatedWarnings(result) {
-		fmt.Fprintln(os.Stderr, termsafe.Text(w))
+		fmt.Fprintln(stderr, termsafe.Text(w))
 	}
 	for _, w := range coverageWarnings(result) {
-		fmt.Fprintln(os.Stderr, termsafe.Text(w))
+		fmt.Fprintln(stderr, termsafe.Text(w))
 	}
 
 	reportOpts := report.Options{RuntimeOnly: checkRuntimeOnly}

@@ -67,15 +67,15 @@ func runDetect(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		for _, imageRef := range images {
-			fmt.Fprintf(os.Stderr, "Loading image %s...\n", termsafe.Text(imageRef))
+			fmt.Fprintf(stderr, "Loading image %s...\n", termsafe.Text(imageRef))
 			rootfs, info, cleanup, err := container.ExtractImageWith(ctx, imageRef, container.Options{Platform: detectPlatform, Verbose: detectVerbose})
 			if err != nil {
 				return fmt.Errorf("extract image %s: %w", imageRef, err)
 			}
 			if info.Notice != "" {
-				fmt.Fprintf(os.Stderr, "Note: %s\n", info.Notice)
+				fmt.Fprintf(stderr, "Note: %s\n", info.Notice)
 			}
-			fmt.Fprintf(os.Stderr, "Scanning image %s%s...\n", termsafe.Text(imageRef), platformSuffix(info.Platform))
+			fmt.Fprintf(stderr, "Scanning image %s%s...\n", termsafe.Text(imageRef), platformSuffix(info.Platform))
 			release := intr.onInterrupt(cleanup)
 			var f []detector.Finding
 			intr.walk(func() { f, err = detector.RunAll(rootfs, detectVerbose, true, detectCheckRegistry) })
@@ -89,12 +89,12 @@ func runDetect(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "Running local security checks (scan-path: %s)...\n", scanPathLabel(detectScanPath, root))
+		fmt.Fprintf(stderr, "Running local security checks (scan-path: %s)...\n", scanPathLabel(detectScanPath, root))
 		findings, failed = detector.RunAll(root, detectVerbose, false, detectCheckRegistry)
 	}
 
 	if failed != nil {
-		fmt.Fprintln(os.Stderr, termsafe.Text(localChecksWarning(failed)))
+		fmt.Fprintln(stderr, termsafe.Text(localChecksWarning(failed)))
 	}
 
 	switch detectFormat {

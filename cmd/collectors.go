@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/TITeee/heretix-cli/collector"
@@ -23,8 +22,8 @@ func collectorSkip(only, skip []string) ([]string, error) {
 func describeCollectors(only, skip []string) {
 	switch {
 	case len(only) > 0:
-		fmt.Fprintf(os.Stderr, "Collecting only: %s\n", strings.ToLower(strings.Join(only, ", ")))
+		fmt.Fprintf(stderr, "Collecting only: %s\n", strings.ToLower(strings.Join(only, ", ")))
 	case len(skip) > 0:
-		fmt.Fprintf(os.Stderr, "Skipping: %s\n", strings.Join(skip, ", "))
+		fmt.Fprintf(stderr, "Skipping: %s\n", strings.Join(skip, ", "))
 	}
 }

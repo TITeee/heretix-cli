@@ -155,13 +155,20 @@ func Submit(snapshot *Snapshot, token, repo string) error {
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{
+		Timeout: 30 * time.Second,
+		// A redirect is not followed: the snapshot would go to a server the user did not name.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("POST to GitHub API: %w", err)
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return fmt.Errorf("GitHub API answered with a redirect (%d), which is not followed: if the repository was renamed or moved, give its current owner/repo", resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusCreated {
 		var errBody struct {
 			Message string `json:"message"`

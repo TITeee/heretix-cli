@@ -53,7 +53,7 @@ func init() {
 
 func runUpload(cmd *cobra.Command, args []string) {
 	fail := func(format string, a ...any) {
-		fmt.Fprintf(os.Stderr, "Error: "+format+"\n", a...)
+		fmt.Fprintf(stderr, "Error: "+format+"\n", a...)
 		os.Exit(2)
 	}
 
@@ -100,16 +100,16 @@ func runUpload(cmd *cobra.Command, args []string) {
 	opts := management.ImportOptions{Hostname: uploadHostname, Name: uploadDisplayName}
 
 	if uploadDryRun {
-		fmt.Fprintf(os.Stderr, "Dry run: checking what uploading %s to %s would do (asset: %s)...\n", path, baseURL, target)
+		fmt.Fprintf(stderr, "Dry run: checking what uploading %s to %s would do (asset: %s)...\n", path, baseURL, target)
 		preview, err := client.Preview(ctx, data, opts)
 		if err != nil {
 			fail("dry run failed: %v%s", err, uploadHint(err))
 		}
-		fmt.Fprint(os.Stderr, describePreview(preview))
+		fmt.Fprint(stderr, describePreview(preview))
 		return
 	}
 
-	fmt.Fprintf(os.Stderr, "Uploading %s to %s (asset: %s)...\n", path, baseURL, target)
+	fmt.Fprintf(stderr, "Uploading %s to %s (asset: %s)...\n", path, baseURL, target)
 	asset, err := client.Upload(ctx, data, opts)
 	if err != nil {
 		fail("upload failed: %v%s", err, uploadHint(err))
@@ -119,7 +119,7 @@ func runUpload(cmd *cobra.Command, args []string) {
 	if asset.Updated {
 		action = "Updated"
 	}
-	fmt.Fprintf(os.Stderr, "%s asset %q (hostname: %s). heretix-management scans it on its next scheduled scan, or run a scan from the asset's page.\n",
+	fmt.Fprintf(stderr, "%s asset %q (hostname: %s). heretix-management scans it on its next scheduled scan, or run a scan from the asset's page.\n",
 		action, asset.Name, asset.Hostname)
 }
 
@@ -168,7 +168,7 @@ func uploadHint(err error) string {
 // warnPlainHTTP says that secret goes to baseURL unencrypted, when it does and leaves this machine.
 func warnPlainHTTP(baseURL, secret string) {
 	if u, _ := url.Parse(baseURL); u != nil && u.Scheme == "http" && !isLoopback(u.Hostname()) {
-		fmt.Fprintf(os.Stderr, "Warning: sending the %s over plain HTTP; use https:// outside a trusted network.\n", secret)
+		fmt.Fprintf(stderr, "Warning: sending the %s over plain HTTP; use https:// outside a trusted network.\n", secret)
 	}
 }
 

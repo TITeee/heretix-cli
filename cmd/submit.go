@@ -69,14 +69,14 @@ func runSubmit(cmd *cobra.Command, args []string) error {
 
 	snapshot := depgraph.BuildSnapshot(inv, sha, ref, submitCorrelator, jobID, rootCmd.Version)
 
-	fmt.Fprintf(os.Stderr, "Submitting %d packages (%d manifests) to %s...\n",
+	fmt.Fprintf(stderr, "Submitting %d packages (%d manifests) to %s...\n",
 		len(inv.Packages), len(snapshot.Manifests), repo)
 
 	if err := depgraph.Submit(snapshot, token, repo); err != nil {
 		return fmt.Errorf("submit: %w", err)
 	}
 
-	fmt.Fprintf(os.Stderr, "Dependency snapshot submitted successfully.\n")
+	fmt.Fprintf(stderr, "Dependency snapshot submitted successfully.\n")
 	return nil
 }
 

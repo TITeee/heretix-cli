@@ -97,7 +97,7 @@ func init() {
 
 func runRemediate(cmd *cobra.Command, args []string) {
 	fail := func(format string, a ...any) {
-		fmt.Fprintf(os.Stderr, "Error: "+format+"\n", a...)
+		fmt.Fprintf(stderr, "Error: "+format+"\n", a...)
 		os.Exit(2)
 	}
 	if runtime.GOOS != "linux" {
@@ -166,9 +166,9 @@ func runRemediate(cmd *cobra.Command, args []string) {
 		Token:     token,
 		UserAgent: "heretix-cli/" + rootCmd.Version,
 	}
-	out := os.Stdout
+	out := termsafe.Writer(os.Stdout)
 	if remediateJSON {
-		out = os.Stderr
+		out = stderr
 	}
 	cfg := remediateConfig{
 		Apply: remediateApply, Yes: remediateYes, NoRefresh: remediateNoRefresh, JSON: remediateJSON, Hostname: hostname,
@@ -176,7 +176,7 @@ func runRemediate(cmd *cobra.Command, args []string) {
 		LogDir: remediateLogDir, KeepLogs: remediateKeepLogs, NoLog: remediateNoLog, CLIVer: rootCmd.Version,
 	}
 	deps := remediateDeps{
-		Client: client, Runner: remediate.ExecRunner{}, Manager: manager, Stdout: termsafe.Writer(out), Secrets: []string{token},
+		Client: client, Runner: remediate.ExecRunner{}, Manager: manager, Stdout: out, Secrets: []string{token},
 		Refresh: func(ctx context.Context) (*management.ScanResult, error) { return refreshHost(ctx, client, hostname) },
 	}
 	if interactive {
@@ -203,7 +203,7 @@ func refreshHost(ctx context.Context, client *management.Client, hostname string
 	if err := enc.Encode(bom); err != nil {
 		return nil, fmt.Errorf("encode the SBOM: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "  collected %d packages, uploading...\n", len(inv.Packages))
+	fmt.Fprintf(stderr, "  collected %d packages, uploading...\n", len(inv.Packages))
 	asset, err := client.Upload(ctx, []byte(buf.String()), management.ImportOptions{Hostname: hostname, Scan: true})
 	if err != nil {
 		return nil, fmt.Errorf("upload failed: %w%s", err, uploadHint(err))
@@ -257,7 +257,7 @@ func stdinIsTerminal() bool {
 }
 
 func askYesNo(question string) bool {
-	fmt.Fprintf(os.Stderr, "%s [y/N] ", question)
+	fmt.Fprintf(stderr, "%s [y/N] ", question)
 	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "y", "yes":
