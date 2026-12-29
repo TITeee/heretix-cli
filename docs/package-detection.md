@@ -10,7 +10,7 @@ How `collect` finds packages in each ecosystem, and how it tags packages that ar
 | Debian / Ubuntu-based (DPKG) | Parses `var/lib/dpkg/status` directly | Linux only (any OS for `--image` scans) |
 | Alpine (APK) | Parses `/lib/apk/db/installed` directly | Linux only (any OS for `--image` scans) |
 | PyPI | `site-packages`/`dist-packages` (`*.dist-info/METADATA`) as the primary source, plus `requirements.txt`, `Pipfile.lock`, `poetry.lock`, `uv.lock` / fallback: `pip list`* | Linux / Windows |
-| npm / yarn / pnpm | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` / fallback: `npm list -g`, `pnpm list -g`* | Linux / Windows |
+| npm / yarn / pnpm | `package-lock.json`, `yarn.lock` (Yarn 1 and Yarn 2 or later), `pnpm-lock.yaml` / fallback: `npm list -g`, `pnpm list -g`* | Linux / Windows |
 | Go (go modules) | `go.mod`; with `--build-tools`, resolved with `go list -m all` and `go mod graph`‡ | Linux / Windows |
 | Go (binaries) | Modules statically linked into a compiled binary (e.g. a base image's bundled tools), read from the binary's embedded build info — same data as `go version -m`† | Image scans only |
 | Composer (PHP) | `composer.lock` | Linux / Windows |

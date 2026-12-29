@@ -271,11 +271,20 @@ func flattenDeps(prefix string, deps map[string]packageLockDep, location string)
 	return pkgs
 }
 
-// parseYarnLock parses a yarn.lock file for package versions.
-// yarn.lock uses a custom format:
+// parseYarnLock parses a yarn.lock file for package versions. Yarn 1 writes a format of its own:
 //
-//	"package@^1.0.0":
-//	  version "1.2.3"
+//	"@babel/core@^7.0.0", "@babel/core@^7.1.0":
+//	  version "7.8.3"
+//
+// and Yarn 2 and later ("Berry") YAML, with the package that was resolved spelled out:
+//
+//	"@babel/core@npm:^7.0.0, @babel/core@npm:^7.1.0":
+//	  version: 7.8.3
+//	  resolution: "@babel/core@npm:7.8.3"
+//
+// An entry may be installed under another name ("string-width-cjs@npm:string-width@^4.2.0"):
+// it is reported as the package it really is, the one advisories name. The project's own
+// workspaces and linked directories are not packages from a registry and are left out.
 func parseYarnLock(path string, verbose bool) ([]inventory.Package, error) {
 	f, err := safefile.Open(path)
 	if err != nil {
@@ -284,46 +293,120 @@ func parseYarnLock(path string, verbose bool) ([]inventory.Package, error) {
 	defer f.Close()
 
 	var pkgs []inventory.Package
-	var currentName string
+	seen := make(map[string]bool)
 	lockfileDir := filepath.Dir(path)
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := scanner.Text()
+	entries, read := 0, 0
 
-		// Package header line: "name@version-range", "name@version-range":
-		if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "#") && strings.Contains(line, "@") {
-			header := strings.TrimSuffix(strings.TrimSpace(line), ":")
-			// Remove quotes
-			header = strings.Trim(header, "\"")
-			// Get the package name (everything before the last @)
-			if idx := strings.LastIndex(header, "@"); idx > 0 {
-				currentName = header[:idx]
+	var name, version string
+	local := false
+	flush := func() {
+		if name != "" && version != "" {
+			read++
+			// A patched package has an entry beside the original's, with the same version.
+			if key := name + "@" + version; !local && !seen[key] {
+				seen[key] = true
+				pkgs = append(pkgs, inventory.Package{
+					Name:       name,
+					Version:    version,
+					RawVersion: version,
+					Ecosystem:  "npm",
+					Source:     "yarn.lock",
+					Location:   path,
+					License:    readNodeModuleLicense(lockfileDir, name),
+				})
+			}
+		}
+		name, version, local = "", "", false
+	}
+
+	scanner := bufio.NewScanner(f)
+	// An entry's header lists every range that led to it on one line.
+	scanner.Buffer(make([]byte, 0, 64*1024), yarnLockMaxLine)
+	for scanner.Scan() {
+		line := strings.TrimRight(scanner.Text(), " \t\r")
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if !strings.HasPrefix(line, " ") {
+			flush()
+			if strings.HasSuffix(line, ":") && strings.Contains(line, "@") {
+				entries++
+				name, _, local = parseYarnDescriptor(firstYarnDescriptor(strings.TrimSuffix(line, ":")))
 			}
 			continue
 		}
-
-		// Version line:   version "1.2.3"
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "version ") && currentName != "" {
-			version := strings.TrimPrefix(trimmed, "version ")
-			version = strings.Trim(version, "\"")
-			pkgs = append(pkgs, inventory.Package{
-				Name:       currentName,
-				Version:    version,
-				RawVersion: version,
-				Ecosystem:  "npm",
-				Source:     "yarn.lock",
-				Location:   path,
-				License:    readNodeModuleLicense(lockfileDir, currentName),
-			})
-			currentName = ""
+		// The entry's own fields are indented by two spaces, its dependencies by four.
+		if name == "" || strings.HasPrefix(line, "   ") {
+			continue
 		}
+		field := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(field, "version ") || strings.HasPrefix(field, "version: "):
+			version = strings.Trim(strings.TrimSpace(field[len("version "):]), `"`)
+		case strings.HasPrefix(field, "resolution: "):
+			resolved, _, isLocal := parseYarnDescriptor(strings.Trim(field[len("resolution: "):], `"`))
+			if resolved != "" {
+				name = resolved
+			}
+			local = local || isLocal
+		}
+	}
+	flush()
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read yarn.lock: %w", err)
+	}
+	// Said without --verbose: a format this parser does not know would otherwise look like a
+	// project without dependencies.
+	if read < entries {
+		log.Printf("Warning: %d of %d entries in %s could not be read, so those packages are not listed", entries-read, entries, path)
 	}
 
 	if verbose {
 		log.Printf("[npm] parsed %d packages from %s", len(pkgs), path)
 	}
-	return pkgs, scanner.Err()
+	return pkgs, nil
+}
+
+// yarnLockMaxLine is the longest line parseYarnLock reads.
+const yarnLockMaxLine = 4 * 1024 * 1024
+
+// firstYarnDescriptor returns the first "name@range" of an entry's header. All of them
+// resolved to the same package. Yarn 1 quotes each one that needs it
+// ("a@^1 || ^2", a@^3), Yarn 2 and later the whole list ("a@npm:^1, a@npm:^2").
+func firstYarnDescriptor(header string) string {
+	if rest, ok := strings.CutPrefix(header, `"`); ok {
+		header, _, _ = strings.Cut(rest, `"`)
+	}
+	first, _, _ := strings.Cut(header, ", ")
+	return first
+}
+
+// parseYarnDescriptor splits "name@range" (or "name@reference") into the package's name and
+// what follows it. An alias ("cjs@npm:real@^1.0.0") gives the real package's name. local is
+// true for a directory of the project itself rather than a package from a registry.
+func parseYarnDescriptor(d string) (name, rng string, local bool) {
+	// A scope's own "@" is the first character.
+	idx := strings.Index(d, "@")
+	if idx == 0 {
+		if next := strings.Index(d[1:], "@"); next >= 0 {
+			idx = next + 1
+		}
+	}
+	if idx <= 0 {
+		return "", "", false
+	}
+	name, rng = d[:idx], d[idx+1:]
+	if target, ok := strings.CutPrefix(rng, "npm:"); ok {
+		if at := strings.LastIndex(target, "@"); at > 0 {
+			return target[:at], target[at+1:], false
+		}
+	}
+	for _, protocol := range []string{"workspace:", "link:", "portal:"} {
+		if strings.HasPrefix(rng, protocol) {
+			return name, rng, true
+		}
+	}
+	return name, rng, false
 }
 
 // parsePnpmLock parses a pnpm-lock.yaml file (v5/v6/v9 formats).
