@@ -120,7 +120,7 @@ func (h *Host) older(p Installed, fix string) bool {
 	if h.Manager == ManagerAPT {
 		return CompareDpkg(p.SourceVersion, fix) < 0
 	}
-	return CompareRPM(p.Version, fix) < 0
+	return CompareRPMFix(p.Version, fix) < 0
 }
 
 // SimulateCommand is the command that shows what upgrading the packages would do, changing nothing.

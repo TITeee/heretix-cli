@@ -1,6 +1,7 @@
 package remediate
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -20,6 +21,24 @@ func CompareRPM(a, b string) int {
 		return c
 	}
 	return rpmvercmp(ra, rb)
+}
+
+// A module build's release: "65.module+el8.10.0+25622+223086c1.15" is the separator, the point
+// release, the vendor's build counter with the hash of the module's source, and a rebuild number.
+var moduleRelease = regexp.MustCompile(`\.module([_+])(el[0-9.]+)(?:\.[a-z])?\+[0-9]+\+[0-9a-f]+((?:\.[0-9]+)*)(?:\.[a-z]+)?$`)
+
+// CompareRPMFix is CompareRPM for a version of this host's repositories (or one installed from
+// them) and a fix the plan names. AlmaLinux writes a module build "module_el8.10.0+4430+d99a02bd.15"
+// and Red Hat "module+el8.10.0+25622+223086c1.15". A fix only Red Hat's advisory names carries Red
+// Hat's build counter, which AlmaLinux's never reaches, so when the two are written differently the
+// counter and the hash are left out. Two builds of one vendor are compared whole.
+func CompareRPMFix(have, fix string) int {
+	h, f := moduleRelease.FindStringSubmatchIndex(have), moduleRelease.FindStringSubmatchIndex(fix)
+	if h == nil || f == nil || have[h[2]:h[3]] == fix[f[2]:f[3]] {
+		return CompareRPM(have, fix)
+	}
+	bare := func(v string, m []int) string { return v[:m[0]] + ".module." + v[m[4]:m[5]] + v[m[6]:m[7]] }
+	return CompareRPM(bare(have, h), bare(fix, f))
 }
 
 // splitEVR splits "[epoch:]version[-release]"; the release is what follows the last hyphen.

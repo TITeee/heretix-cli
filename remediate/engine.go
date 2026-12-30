@@ -669,7 +669,7 @@ func (e *Engine) compare(a, b string) int {
 	if e.Host.Manager == ManagerAPT {
 		return CompareDpkg(a, b)
 	}
-	return CompareRPM(a, b)
+	return CompareRPMFix(a, b)
 }
 
 // before is the version each package to update has now.
