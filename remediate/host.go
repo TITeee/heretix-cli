@@ -138,7 +138,33 @@ func (h *Host) ApplyCommand(pkgs []string) Command {
 	if h.Manager == ManagerAPT {
 		return Command{Argv: append([]string{"apt-get", "install", "--only-upgrade", "-y", "-o", "Dpkg::Options::=--force-confold"}, pkgs...), Env: aptEnv, Finish: true}
 	}
-	return Command{Argv: append([]string{"dnf", "upgrade", "-y"}, pkgs...), Finish: true}
+	return Command{Argv: append([]string{"dnf", "upgrade", "-y", "--setopt=exit_on_lock=True"}, pkgs...), Finish: true}
+}
+
+// aptLock is apt's line for a lock it did not get. The path is not translated, the words are; with
+// an error number, only 11 (EAGAIN) says another process has it.
+var aptLock = regexp.MustCompile(`(?m)^E: (.*/(?:dpkg/lock-frontend|dpkg/lock|lists/lock|archives/lock)\b.*)$`)
+var errnoOf = regexp.MustCompile(`\((\d+): `)
+
+// LockedOut says whether a command changed nothing because another package manager was at work on
+// the host, and by what apt says holds the lock. dnf exits 200 for it when told not to wait by
+// itself (exit_on_lock; dnf 5 has no such option and waits). apt's own DPkg::Lock::Timeout is not
+// used: it does not cover the package lists, and a wait inside apt cannot be stopped.
+func (h *Host) LockedOut(res Result) (holder string, locked bool) {
+	if h.Manager == ManagerDNF {
+		return "", res.ExitCode == 200
+	}
+	if res.ExitCode != 100 {
+		return "", false
+	}
+	m := aptLock.FindStringSubmatch(res.Output)
+	if m == nil {
+		return "", false
+	}
+	if n := errnoOf.FindStringSubmatch(m[1]); n != nil && n[1] != "11" {
+		return "", false
+	}
+	return strings.TrimSpace(m[1]), true
 }
 
 // UpdateCommand refreshes apt's package lists; dnf does it by itself.

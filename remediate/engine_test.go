@@ -422,7 +422,7 @@ func TestDnfAppliesAndRecordsTheTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !h.ran("dnf check-update openssl openssl-libs") || !h.ran("dnf upgrade -y openssl openssl-libs") {
+	if !h.ran("dnf check-update openssl openssl-libs") || !h.ran("dnf upgrade -y --setopt=exit_on_lock=True openssl openssl-libs") {
 		t.Errorf("commands = %q", h.argvs())
 	}
 	if h.ran("apt-get") {

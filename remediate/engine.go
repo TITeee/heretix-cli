@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/TITeee/heretix-cli/management"
@@ -169,7 +170,17 @@ type Engine struct {
 	// Finishing is told that the run was asked to stop while the update of this source package was
 	// under way, which is waited for; nil says nothing.
 	Finishing func(sourcePackage string)
-	Now       func() time.Time
+	// Waiting is told, once per command, that another package manager holds the host's lock (holder
+	// is apt's words for it, "" when not known); nil says nothing.
+	Waiting func(holder string, limit time.Duration)
+	// LockWait is how long to wait for that lock and LockPoll how often to try again; 0 means
+	// DefaultLockWait and 5 seconds.
+	LockWait, LockPoll time.Duration
+	// waiting is true while a command waits for the lock: nothing is under way then.
+	waiting atomic.Bool
+	// beforeRetry runs before a command is tried again after a wait for the lock; nil does nothing.
+	beforeRetry func()
+	Now         func() time.Time
 }
 
 // Evaluate checks each step of the plan against what the host has: the manager it is for, the
@@ -286,13 +297,74 @@ func fixesOf(manager string, s management.Step, names []string) map[string]strin
 	return fixes
 }
 
+// DefaultLockWait is how long a command waits for another package manager to finish.
+const DefaultLockWait = 10 * time.Minute
+
+// tryUntilUnlocked runs cmd, again and again while another package manager holds the lock, which
+// means it did nothing. When ctx ends during the wait it returns the context's error.
+func (e *Engine) tryUntilUnlocked(ctx context.Context, cmd Command) (Result, error) {
+	limit, poll := e.LockWait, e.LockPoll
+	if limit <= 0 {
+		limit = DefaultLockWait
+	}
+	if poll <= 0 {
+		poll = 5 * time.Second
+	}
+	e.waiting.Store(false)
+	var began time.Time
+	for {
+		res, err := e.Host.Runner.Run(ctx, cmd)
+		if err != nil {
+			return res, err
+		}
+		holder, locked := e.Host.LockedOut(res)
+		if !locked {
+			if !began.IsZero() {
+				e.Log.Raw("waited   %.0f s for another package manager", time.Since(began).Seconds())
+			}
+			return res, nil
+		}
+		if began.IsZero() {
+			began = time.Now()
+			e.Log.Raw("waiting  another package manager holds the lock (up to %s): %s", limit, holder)
+			if e.Waiting != nil {
+				e.Waiting(holder, limit)
+			}
+		} else if time.Since(began) >= limit {
+			return res, nil
+		}
+		e.waiting.Store(true)
+		select {
+		case <-ctx.Done():
+			// Still waiting, for whenStopped, which may look only now.
+			return res, ctx.Err()
+		case <-time.After(poll):
+		}
+		e.waiting.Store(false)
+		if e.beforeRetry != nil {
+			e.beforeRetry()
+		}
+	}
+}
+
+// failure is why a command failed.
+func (e *Engine) failure(res Result) string {
+	if _, locked := e.Host.LockedOut(res); locked {
+		return LockHeld
+	}
+	return fmt.Sprintf("exit %d", res.ExitCode)
+}
+
+// LockHeld is the reason of a step that waited for another package manager in vain.
+const LockHeld = "another package manager kept the lock"
+
 func (e *Engine) run(ctx context.Context, o *Outcome, cmd Command, label string) (Result, error) {
 	e.Log.Section("%s", label)
 	e.Log.Raw("argv     %s", fmt.Sprintf("%q", cmd.Argv))
 	if len(cmd.Env) > 0 {
 		e.Log.Raw("env      %s", strings.Join(cmd.Env, " "))
 	}
-	res, err := e.Host.Runner.Run(ctx, cmd)
+	res, err := e.tryUntilUnlocked(ctx, cmd)
 	if err != nil {
 		e.Log.Raw("error    %v", err)
 		return res, err
@@ -340,6 +412,9 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 			if ctx.Err() != nil {
 				return nil, stoppedEarly(ctx)
 			}
+			if _, locked := e.Host.LockedOut(res); err == nil && locked {
+				return nil, fmt.Errorf("%s: %s, so nothing was changed", up.Argv[0], LockHeld)
+			}
 			return nil, fmt.Errorf("%s did not finish (the package lists could not be refreshed): see the log", up.Argv[0])
 		}
 	}
@@ -385,22 +460,33 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 	// From here on the host changes: ctx only says whether to start another update.
 	stop := ctx
 	ctx = context.WithoutCancel(ctx)
+	// What the package manager waited for made transactions of its own, which are not a step's.
+	e.beforeRetry = func() { _, lastTx, _ = e.Host.TransactionRecord(ctx, started) }
+	defer func() { e.beforeRetry = nil }()
+	notStarted := func(s *StepResult) {
+		o.Stopped = true
+		s.Status, s.Reason = "skipped", NotStarted
+		e.Log.Section("%s: %s", s.SourcePackage, NotStarted)
+	}
 	for _, s := range ready() {
 		if stop.Err() != nil {
-			o.Stopped = true
-			s.Status, s.Reason = "skipped", NotStarted
-			e.Log.Section("%s: %s", s.SourcePackage, NotStarted)
+			notStarted(s)
 			continue
 		}
 		told := e.whenStopped(stop, s.SourcePackage)
-		res, err := e.run(ctx, o, e.Host.ApplyCommand(s.pkgs), "update "+s.SourcePackage)
+		// With stop, so that a wait for the lock can end: the update itself does not (Command.Finish).
+		res, err := e.run(stop, o, e.Host.ApplyCommand(s.pkgs), "update "+s.SourcePackage)
 		told()
+		if err != nil && stop.Err() != nil {
+			notStarted(s)
+			continue
+		}
 		if err != nil {
 			s.Status, s.Reason = "failed", err.Error()
 			continue
 		}
 		if res.ExitCode != 0 {
-			s.Status, s.Reason = "failed", fmt.Sprintf("exit %d", res.ExitCode)
+			s.Status, s.Reason = "failed", e.failure(res)
 		} else {
 			s.Status = "applied"
 		}
@@ -427,6 +513,9 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 			}
 		}
 	}
+	if o.Stopped && !slices.ContainsFunc(o.Steps, func(s StepResult) bool { return s.Status == "applied" || s.Status == "failed" }) {
+		return nil, stoppedEarly(stop)
+	}
 	e.verify(ctx, o)
 	return o, nil
 }
@@ -447,6 +536,9 @@ func (e *Engine) whenStopped(stop context.Context, sourcePackage string) (done f
 	said := make(chan struct{})
 	cancel := context.AfterFunc(stop, func() {
 		defer close(said)
+		if e.waiting.Load() {
+			return
+		}
 		e.Finishing(sourcePackage)
 	})
 	return func() {

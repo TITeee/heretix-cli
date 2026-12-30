@@ -164,6 +164,12 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 			say("")
 			printPlan(d.Stdout, plan, all)
 		},
+		Waiting: func(holder string, limit time.Duration) {
+			if holder != "" {
+				holder = ": " + holder
+			}
+			say("Waiting up to %.0f minutes for another package manager to finish%s", limit.Minutes(), holder)
+		},
 		Finishing: func(sourcePackage string) {
 			say("Stopping once the update of %s has finished: ended halfway it could leave packages half installed.", sourcePackage)
 		},
