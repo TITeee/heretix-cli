@@ -45,6 +45,7 @@ var writesToStderr = map[string]string{
 	"container/image.go":   "makes container's stderr, a termsafe.Writer",
 	"collector/collect.go": "the default of Progress, which cmd replaces with its stderr",
 	"detector/detector.go": "draws the checks' progress with control codes of its own",
+	"cmd/remediate.go":     "a terminal for the updates' progress (remediate_progress.go): control codes of its own, the names through termsafe.Text",
 }
 
 type source struct {

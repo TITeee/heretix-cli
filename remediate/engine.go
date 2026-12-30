@@ -167,6 +167,14 @@ type Engine struct {
 	Confirm func(ready []StepResult) bool
 	// Show is told the plan as the host sees it, before anything runs; nil shows nothing.
 	Show func(all []StepResult)
+	// Trying is told how many updates are about to be tried without changing anything: the package
+	// lists are read first, which can take a while. nil says nothing.
+	Trying func(n int)
+	// Starting and Ended are told about each update, the i-th of n (from 1), when it starts and when
+	// it is over, with its Status and Reason then. Each Starting is followed by its Ended. nil says
+	// nothing.
+	Starting func(s StepResult, i, n int)
+	Ended    func(s StepResult)
 	// Finishing is told that the run was asked to stop while the update of this source package was
 	// under way, which is waited for; nil says nothing.
 	Finishing func(sourcePackage string)
@@ -407,6 +415,9 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 		return o, nil
 	}
 
+	if e.Trying != nil {
+		e.Trying(len(ready()))
+	}
 	if up := e.Host.UpdateCommand(); up != nil {
 		if res, err := e.run(ctx, o, *up, "refresh the package lists"); err != nil || res.ExitCode != 0 {
 			if ctx.Err() != nil {
@@ -468,10 +479,18 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 		s.Status, s.Reason = "skipped", NotStarted
 		e.Log.Section("%s: %s", s.SourcePackage, NotStarted)
 	}
-	for _, s := range ready() {
+	ended := func(s *StepResult) {
+		if e.Ended != nil {
+			e.Ended(*s)
+		}
+	}
+	for i, s := range ready() {
 		if stop.Err() != nil {
 			notStarted(s)
 			continue
+		}
+		if e.Starting != nil {
+			e.Starting(*s, i+1, len(toApply))
 		}
 		told := e.whenStopped(stop, s.SourcePackage)
 		// With stop, so that a wait for the lock can end: the update itself does not (Command.Finish).
@@ -479,10 +498,12 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 		told()
 		if err != nil && stop.Err() != nil {
 			notStarted(s)
+			ended(s)
 			continue
 		}
 		if err != nil {
 			s.Status, s.Reason = "failed", err.Error()
+			ended(s)
 			continue
 		}
 		if res.ExitCode != 0 {
@@ -490,6 +511,7 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 		} else {
 			s.Status = "applied"
 		}
+		ended(s)
 		var rec Result
 		s.Record, s.txID, rec = e.Host.TransactionRecord(ctx, started)
 		if e.Host.Manager == ManagerDNF {

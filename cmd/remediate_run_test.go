@@ -143,7 +143,8 @@ func TestRemediationAppliesAndReportsTheCounts(t *testing.T) {
 		t.Errorf("uploads = %d: the host is told before the plan and again after the update", uploads)
 	}
 	report := out.String()
-	for _, want := range []string{"Plan for web-01 (Ubuntu 24.04)", "openssl", "(1 KEV)", "fixed", "Open findings: 148 -> 137", "Restart (not done by heretix-cli): nginx.service", "bash", "Log: ",
+	for _, want := range []string{"Plan for web-01 (Ubuntu 24.04)", "openssl", "(1 KEV)", "fixed", "Open findings: 148 -> 137",
+		"trying 1 update(s) (this changes nothing)", "\n[1/1] openssl 3.0.13-0ubuntu3.4 -> ", "\n[1/1] openssl done (", "Restart (not done by heretix-cli): nginx.service", "bash", "Log: ",
 		"No package manager rollback (the old version is no longer in the repositories; restore from a snapshot or backup):",
 		"libssl3t64 3.0.13-0ubuntu3.4, openssl 3.0.13-0ubuntu3.4"} {
 		if !strings.Contains(report, want) {

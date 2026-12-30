@@ -167,9 +167,9 @@ func runRemediate(cmd *cobra.Command, args []string) {
 		Token:     token,
 		UserAgent: "heretix-cli/" + rootCmd.Version,
 	}
-	out := termsafe.Writer(os.Stdout)
+	out, screen := termsafe.Writer(os.Stdout), os.Stdout
 	if remediateJSON {
-		out = stderr
+		out, screen = stderr, os.Stderr
 	}
 	cfg := remediateConfig{
 		Apply: remediateApply, Yes: remediateYes, NoRefresh: remediateNoRefresh, JSON: remediateJSON, Hostname: hostname,
@@ -180,6 +180,9 @@ func runRemediate(cmd *cobra.Command, args []string) {
 		Client: client, Runner: remediate.ExecRunner{}, Manager: manager, Stdout: out, Secrets: []string{token},
 		Refresh: func(ctx context.Context) (*management.ScanResult, error) { return refreshHost(ctx, client, hostname) },
 		OldCode: collector.RunningOldCode,
+	}
+	if isTerminal(screen) && os.Getenv("TERM") != "dumb" {
+		deps.Live = screen
 	}
 	if interactive {
 		deps.Ask = func(n int) bool { return askYesNo(fmt.Sprintf("Apply %d update(s) to this host?", n)) }
@@ -274,8 +277,10 @@ func unlessDone[T any](ctx context.Context, f func() (T, error)) (T, error) {
 	}
 }
 
-func stdinIsTerminal() bool {
-	info, err := os.Stdin.Stat()
+func stdinIsTerminal() bool { return isTerminal(os.Stdin) }
+
+func isTerminal(f *os.File) bool {
+	info, err := f.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 

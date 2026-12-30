@@ -43,7 +43,9 @@ type remediateDeps struct {
 	// Ask says whether the person agrees to apply; nil only when --yes is set.
 	Ask    func(n int) bool
 	Stdout io.Writer // the report; stderr when --json
-	Now    func() time.Time
+	// Live is where Stdout goes when that is a terminal, for a line drawn again and again; nil otherwise.
+	Live io.Writer
+	Now  func() time.Time
 	// Secrets are never written to the log (the access token).
 	Secrets []string
 }
@@ -156,6 +158,7 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 		log.Line("%d open finding(s), %d known exploited; %d step(s) a host can take", plan.AlertCount, plan.KEVCount, len(plan.Steps))
 	}
 
+	prog := newProgress(d.Stdout, d.Live)
 	engine := &remediate.Engine{
 		Host:   &remediate.Host{Runner: d.Runner, Manager: d.Manager},
 		Log:    log,
@@ -166,14 +169,20 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 			say("")
 			printPlan(d.Stdout, plan, all)
 		},
+		Trying: func(n int) {
+			say("")
+			say("Checking the repositories and trying %d update(s) (this changes nothing)...", n)
+		},
+		Starting: prog.started,
+		Ended:    prog.ended,
 		Waiting: func(holder string, limit time.Duration) {
 			if holder != "" {
 				holder = ": " + holder
 			}
-			say("Waiting up to %.0f minutes for another package manager to finish%s", limit.Minutes(), holder)
+			prog.say("Waiting up to %.0f minutes for another package manager to finish%s", limit.Minutes(), holder)
 		},
 		Finishing: func(sourcePackage string) {
-			say("Stopping once the update of %s has finished: ended halfway it could leave packages half installed.", sourcePackage)
+			prog.say("Stopping once the update of %s has finished: ended halfway it could leave packages half installed.", sourcePackage)
 		},
 	}
 	if cfg.Apply && !cfg.Yes {
@@ -442,15 +451,6 @@ func printPlan(w io.Writer, plan *management.Plan, steps []remediate.StepResult)
 	}
 	fmt.Fprintf(w, "  %-3s %-22s %-46s %-12s %-7s %s\n", "#", "update", "installed -> needs", "findings", "reboot", "")
 	for i, s := range steps {
-		var change string
-		if len(s.Packages) > 0 {
-			// One package stands for the step: the first that is not at the version it has to reach.
-			p := s.Packages[max(0, slices.IndexFunc(s.Packages, func(p remediate.PackageResult) bool { return p.Needs != "" && p.Needs != p.Before }))]
-			change = p.Before
-			if p.Needs != "" {
-				change += " -> " + p.Needs
-			}
-		}
 		kev := ""
 		if s.Findings.KEV > 0 {
 			kev = fmt.Sprintf(" (%d KEV)", s.Findings.KEV)
@@ -462,7 +462,7 @@ func printPlan(w io.Writer, plan *management.Plan, steps []remediate.StepResult)
 		case "failed":
 			note = "failed: " + s.Reason
 		}
-		fmt.Fprintf(w, "  %-3d %-22s %-46s %-12s %-7s %s\n", i+1, truncate(s.SourcePackage, 22), truncate(change, 46),
+		fmt.Fprintf(w, "  %-3d %-22s %-46s %-12s %-7s %s\n", i+1, truncate(s.SourcePackage, 22), truncate(changeOf(s), 46),
 			fmt.Sprintf("%d%s", s.Findings.Total, kev), map[bool]string{true: "yes", false: "no"}[s.Reboot], note)
 		if len(s.LeftOut) > 0 {
 			// Quoted: a name that is not a plain one can hold anything, terminal codes included.
@@ -472,6 +472,19 @@ func printPlan(w io.Writer, plan *management.Plan, steps []remediate.StepResult)
 	if n := plan.NotApplied; n.Dependencies+n.Products+n.NoFix > 0 {
 		fmt.Fprintf(w, "  Not an OS update here: %d dependency change(s), %d product(s), %d finding group(s) with no fix: see the Remediation tab or its Markdown plan.\n", n.Dependencies, n.Products, n.NoFix)
 	}
+}
+
+// changeOf is "installed -> needs" of a step. One package stands for it: the first that is not at the
+// version it has to reach.
+func changeOf(s remediate.StepResult) string {
+	if len(s.Packages) == 0 {
+		return ""
+	}
+	p := s.Packages[max(0, slices.IndexFunc(s.Packages, func(p remediate.PackageResult) bool { return p.Needs != "" && p.Needs != p.Before }))]
+	if p.Needs == "" {
+		return p.Before
+	}
+	return p.Before + " -> " + p.Needs
 }
 
 func truncate(s string, n int) string {
