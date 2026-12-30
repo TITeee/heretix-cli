@@ -309,6 +309,14 @@ func TestReplacedLibraryOwner(t *testing.T) {
 		// Two packages under one prefix: no guess.
 		"/usr/lib64/libdup.so.1.0": "a",
 		"/usr/lib64/libdup.so.1.1": "b",
+		// The version before the .so, as RHEL 9 has them (libgcc through the /lib64 symlink).
+		"/lib64/libgcc_s-11-20240719.so.1":    "libgcc",
+		"/lib64/libgcc_s.so.1":                "libgcc",
+		"/usr/lib64/libelf-0.195.so":          "elfutils-libelf",
+		"/usr/lib64/libpcre2-8.so.0.11.0":     "pcre2",
+		"/usr/lib64/libpcre2-16.so.0.11.0":    "pcre2-utf16",
+		"/usr/lib64/libevent-2.1.so.7.0.2":    "libevent",
+		"/usr/lib64/python3.9/x-1.0/plain.so": "python3",
 	}
 	index := libraryOwnersBySoname(owners)
 	for file, want := range map[string]string{
@@ -321,6 +329,14 @@ func TestReplacedLibraryOwner(t *testing.T) {
 		"/usr/lib64/libssl.so":           "",
 		"/usr/bin/postgres":              "",
 		"/usr/lib64/other/libssl.so.3.1": "", // another directory
+
+		"/usr/lib64/libgcc_s-11-20221121.so.1": "libgcc",
+		"/usr/lib64/libgcc_s-11-20221121.so.2": "", // another ABI
+		"/usr/lib64/libelf-0.188.so":           "elfutils-libelf",
+		"/usr/lib64/libdw-0.188.so":            "",
+		"/usr/lib64/libpcre2-8.so.0.10.4":      "pcre2",
+		"/usr/lib64/libpcre2-32.so.0.11.0":     "", // two packages differ only in the number
+		"/opt/x/libelf-0.188.so":               "",
 	} {
 		if got := replacedLibraryOwner(index, file); got != want {
 			t.Errorf("replacedLibraryOwner(%q) = %q, want %q", file, got, want)

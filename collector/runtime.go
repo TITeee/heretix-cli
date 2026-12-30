@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -351,19 +352,37 @@ func sonamePrefix(file string) string {
 	return dir + base[:i+len(".so.")] + parts[0]
 }
 
-// libraryOwnersBySoname indexes the owned shared libraries by sonamePrefix,
+// versionedStem matches a library with its version before the .so: libgcc_s-11-20240719.so.1,
+// libelf-0.195.so.
+var versionedStem = regexp.MustCompile(`^(.*/[^/]*?)(?:-[0-9][0-9.]*)+(\.so(?:\.[0-9]+)*)$`)
+
+// stemPrefix is sonamePrefix for those names: what stays the same is the rest of the name, as
+// "/usr/lib64/libgcc_s-*.so.1". It returns "" for any other name.
+func stemPrefix(file string) string {
+	m := versionedStem.FindStringSubmatch(file)
+	if m == nil {
+		return ""
+	}
+	if !strings.HasPrefix(file, "/usr/") {
+		m[1] = "/usr" + m[1]
+	}
+	return m[1] + "-*" + m[2]
+}
+
+// libraryOwnersBySoname indexes the owned shared libraries by sonamePrefix and stemPrefix,
 // keeping a prefix only when one package owns every file under it.
 func libraryOwnersBySoname(owners map[string]string) map[string]string {
 	index := map[string]string{}
 	for file, owner := range owners {
-		key := sonamePrefix(file)
-		if key == "" {
-			continue
-		}
-		if prev, ok := index[key]; !ok {
-			index[key] = owner
-		} else if prev != owner {
-			index[key] = "" // ambiguous: owned by more than one package
+		for _, key := range []string{sonamePrefix(file), stemPrefix(file)} {
+			if key == "" {
+				continue
+			}
+			if prev, ok := index[key]; !ok {
+				index[key] = owner
+			} else if prev != owner {
+				index[key] = "" // ambiguous: owned by more than one package
+			}
 		}
 	}
 	return index
@@ -377,11 +396,10 @@ func libraryOwnersBySoname(owners map[string]string) map[string]string {
 // the process would count neither as using the package nor as needing a
 // restart. dpkg-based distributions keep the name and never get here.
 func replacedLibraryOwner(index map[string]string, file string) string {
-	key := sonamePrefix(file)
-	if key == "" {
-		return ""
+	if owner := index[sonamePrefix(file)]; owner != "" {
+		return owner
 	}
-	return index[key]
+	return index[stemPrefix(file)]
 }
 
 // fileOwner looks a mapped file up among the owned ones, on either side of a
