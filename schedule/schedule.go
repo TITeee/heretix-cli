@@ -211,6 +211,12 @@ func (h *Host) StoredHostname() string {
 	return ""
 }
 
+// AppliesKEV reports whether the present schedule also applies updates.
+func (h *Host) AppliesKEV() bool {
+	data, err := os.ReadFile(h.path(servicePath))
+	return err == nil && strings.Contains(string(data), " remediate --apply ")
+}
+
 func (h *Host) systemctl(ctx context.Context, args ...string) (string, error) {
 	res, err := h.Runner.Run(ctx, remediate.Command{Argv: append([]string{"systemctl"}, args...)})
 	if err != nil {

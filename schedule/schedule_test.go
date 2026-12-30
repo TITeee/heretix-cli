@@ -57,7 +57,7 @@ func TestInstallWritesOrdinaryCommandsAndAPrivateToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, timer := read(t, h, servicePath), read(t, h, timerPath)
-	if strings.Contains(service, "remediate") {
+	if strings.Contains(service, "remediate") || h.AppliesKEV() {
 		t.Errorf("a run that was not asked to apply updates does:\n%s", service)
 	}
 	for _, want := range []string{"ExecStart=/usr/local/bin/heretix-cli collect --output /run/heretix-cli-schedule/sbom.json\nExecStart=/usr/local/bin/heretix-cli upload /run/heretix-cli-schedule/sbom.json\n", "KillMode=mixed"} {
@@ -90,6 +90,9 @@ func TestInstallWritesOrdinaryCommandsAndAPrivateToken(t *testing.T) {
 	}
 	if s := read(t, h, servicePath); strings.Count(s, "ExecStart=") != 1 || !strings.Contains(s, "ExecStart=/usr/local/bin/heretix-cli remediate --apply --yes --only kev --timeout 2h --hostname web-01 --exclude linux --exclude g++\n") {
 		t.Errorf("service:\n%s", s)
+	}
+	if !h.AppliesKEV() {
+		t.Error("AppliesKEV is false")
 	}
 	if h.StoredHostname() != "web-01" {
 		t.Errorf("hostname = %q", h.StoredHostname())

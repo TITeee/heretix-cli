@@ -111,7 +111,7 @@ heretix-management shows the facts on the asset's packages and offers them as an
 
 ## Scheduled hosts
 
-The SBOM of a host that is set up to report every night ([`heretix-cli schedule`](commands.md#report-every-night-schedule)) has the property `heretix:scheduled` = `true` in `metadata.properties`, so that a reader can tell a host that has gone silent from one that is uploaded by hand now and then. It is absent otherwise, and in the SBOM of a directory, an image or a `--name` of its own.
+The SBOM of a host that is set up to report every night ([`heretix-cli schedule`](commands.md#report-every-night-schedule)) has the property `heretix:scheduled` = `true` in `metadata.properties`, so that a reader can tell a host that has gone silent from one that is uploaded by hand now and then. With `--apply kev` it also has `heretix:scheduled-apply` = `kev`. Both are absent otherwise, and in the SBOM of a directory, an image or a `--name` of its own.
 
 ## SBOM author
 

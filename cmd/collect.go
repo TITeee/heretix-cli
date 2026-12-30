@@ -129,7 +129,9 @@ func runCollect(cmd *cobra.Command, args []string) error {
 		inv.Hostname = collectName
 	}
 	// The host itself, not a part of it nor another asset collected on it.
-	inv.Scheduled = isFilesystemRoot(root) && collectName == "" && hostScheduled()
+	if isFilesystemRoot(root) && collectName == "" {
+		inv.Schedule = hostSchedule()
+	}
 
 	out := resolveOutputPath()
 	if err := writeSBOM(inv, out); err != nil {

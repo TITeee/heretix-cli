@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TITeee/heretix-cli/inventory"
 	"github.com/TITeee/heretix-cli/management"
 	"github.com/TITeee/heretix-cli/remediate"
 	"github.com/TITeee/heretix-cli/schedule"
@@ -104,9 +105,9 @@ func exitSchedule(run func(context.Context, scheduleDeps) error) {
 type scheduleDeps struct {
 	Host *schedule.Host
 	Out  io.Writer
-	// Report collects this host's packages and uploads them, scheduled or not, and with plan also has
-	// them scanned and reads the update plan: everything a night needs from heretix-management.
-	Report  func(ctx context.Context, c *management.Client, hostname string, scheduled, plan bool) error
+	// Report collects this host's packages and uploads them, saying what the host does by itself, and
+	// with plan also has them scanned and reads the update plan: everything a night needs.
+	Report  func(ctx context.Context, c *management.Client, hostname string, sched *inventory.Schedule, plan bool) error
 	Program func() (string, error)
 	Root    bool
 }
@@ -123,8 +124,8 @@ func scheduledProgram() (string, error) {
 	return schedule.TrustedProgram(self)
 }
 
-func reportHost(ctx context.Context, client *management.Client, hostname string, scheduled, plan bool) error {
-	if _, err := uploadHost(ctx, client, hostname, plan, scheduled); err != nil {
+func reportHost(ctx context.Context, client *management.Client, hostname string, sched *inventory.Schedule, plan bool) error {
+	if _, err := uploadHost(ctx, client, hostname, plan, sched); err != nil {
 		return err
 	}
 	if plan {
@@ -204,13 +205,13 @@ func runScheduleOn(ctx context.Context, d scheduleDeps) error {
 
 	fmt.Fprintln(d.Out, "Checking with one upload; no update is applied now...")
 	client := managementClient(url, token)
-	if err := d.Report(ctx, client, name, true, cfg.ApplyKEV); err != nil {
+	if err := d.Report(ctx, client, name, &inventory.Schedule{ApplyKEV: cfg.ApplyKEV}, cfg.ApplyKEV); err != nil {
 		return notSetUp(d, err)
 	}
 	if err := d.Host.Install(context.WithoutCancel(ctx), cfg, env); err != nil {
 		if !d.Host.Installed() {
 			// The upload said that this host reports by itself, which it will not.
-			_ = d.Report(ctx, client, name, false, false)
+			_ = d.Report(ctx, client, name, nil, false)
 		}
 		return notSetUp(d, err)
 	}
@@ -283,7 +284,7 @@ func runScheduleOff(ctx context.Context, d scheduleDeps) error {
 			err = errors.New("no URL or token was kept")
 		} else {
 			fmt.Fprintln(d.Out, "Telling heretix-management...")
-			err = d.Report(ctx, managementClient(url, token), name, false, false)
+			err = d.Report(ctx, managementClient(url, token), name, nil, false)
 		}
 	}
 	if err != nil {

@@ -49,8 +49,8 @@ func scheduleHost(t *testing.T) (d scheduleDeps, systemd *quietSystemd, reports 
 	return scheduleDeps{
 		Host: &schedule.Host{Root: root, Runner: systemd}, Out: &bytes.Buffer{}, Root: true,
 		Program: func() (string, error) { return "/usr/local/bin/heretix-cli", nil },
-		Report: func(_ context.Context, c *management.Client, hostname string, scheduled, plan bool) error {
-			*reports = append(*reports, reported{c.BaseURL, c.Token, hostname, scheduled, plan})
+		Report: func(_ context.Context, c *management.Client, hostname string, sched *inventory.Schedule, plan bool) error {
+			*reports = append(*reports, reported{c.BaseURL, c.Token, hostname, sched != nil, plan})
 			return *fail
 		},
 	}, systemd, reports, fail
@@ -146,9 +146,14 @@ func TestTheSBOMSaysThatTheHostIsScheduled(t *testing.T) {
 	if p := sbom.GenerateCycloneDX(inv, sbom.Generator{Name: "heretix-cli"}).Metadata.Properties; p != nil {
 		t.Errorf("not scheduled: %+v", *p)
 	}
-	inv.Scheduled = true
+	inv.Schedule = &inventory.Schedule{}
 	p := sbom.GenerateCycloneDX(inv, sbom.Generator{Name: "heretix-cli"}).Metadata.Properties
 	if p == nil || len(*p) != 1 || (*p)[0].Name != "heretix:scheduled" || (*p)[0].Value != "true" {
 		t.Errorf("scheduled: %+v", p)
+	}
+	inv.Schedule.ApplyKEV = true
+	p = sbom.GenerateCycloneDX(inv, sbom.Generator{Name: "heretix-cli"}).Metadata.Properties
+	if p == nil || len(*p) != 2 || (*p)[1].Name != "heretix:scheduled-apply" || (*p)[1].Value != "kev" {
+		t.Errorf("scheduled with updates: %+v", p)
 	}
 }

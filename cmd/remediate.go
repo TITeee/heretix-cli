@@ -193,11 +193,17 @@ func runRemediate(cmd *cobra.Command, args []string) {
 // refreshHost collects this host's packages, uploads them and has heretix-management scan them, so
 // the plan is made from what the host has now.
 func refreshHost(ctx context.Context, client *management.Client, hostname string) (*management.ScanResult, error) {
-	return uploadHost(ctx, client, hostname, true, hostScheduled())
+	return uploadHost(ctx, client, hostname, true, hostSchedule())
 }
 
-// hostScheduled reports whether this host is set up to report by itself (heretix-cli schedule).
-func hostScheduled() bool { return (&schedule.Host{}).Installed() }
+// hostSchedule is what this host is set up to do by itself (heretix-cli schedule), nil for nothing.
+func hostSchedule() *inventory.Schedule {
+	h := &schedule.Host{}
+	if !h.Installed() {
+		return nil
+	}
+	return &inventory.Schedule{ApplyKEV: h.AppliesKEV()}
+}
 
 func hasPackageManager() error {
 	_, err := remediate.DetectManager(exec.LookPath)
@@ -205,14 +211,14 @@ func hasPackageManager() error {
 }
 
 // uploadHost collects this host's packages and uploads them, and with scan has them scanned at
-// once. scheduled is what the SBOM says about the host (inventory.Inventory.Scheduled).
-func uploadHost(ctx context.Context, client *management.Client, hostname string, scan, scheduled bool) (*management.ScanResult, error) {
+// once. sched is what the SBOM says about the host (inventory.Inventory.Schedule).
+func uploadHost(ctx context.Context, client *management.Client, hostname string, scan bool, sched *inventory.Schedule) (*management.ScanResult, error) {
 	const scanPath = "/"
 	inv, err := unlessDone(ctx, func() (*inventory.Inventory, error) { return collectHost(scanPath) })
 	if err != nil {
 		return nil, err
 	}
-	inv.Scheduled = scheduled
+	inv.Schedule = sched
 	bom := sbom.GenerateCycloneDX(inv, sbom.Generator{Name: "heretix-cli", Version: sbomVersion(), Lifecycle: inferLifecycle(scanPath, false)})
 	var buf strings.Builder
 	enc := cdx.NewBOMEncoder(&buf, cdx.BOMFileFormatJSON)
