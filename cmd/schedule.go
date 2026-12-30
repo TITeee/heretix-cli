@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/TITeee/heretix-cli/schedule"
 	"github.com/TITeee/heretix-cli/termsafe"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 var scheduleCmd = &cobra.Command{
@@ -47,27 +49,30 @@ The access token needs the import scope; with --apply kev also scan and remediat
 
 Linux hosts with systemd; run as root. --apply kev needs apt or dnf.
 
+heretix-cli must be where only root can change it, since root runs it every night:
+  sudo install -m 0755 heretix-cli /usr/local/bin/
+
 Environment variables (used when the corresponding flag is not set):
   HERETIX_MANAGEMENT_URL    heretix-management's URL
   HERETIX_MANAGEMENT_TOKEN  Access token`,
-	Example: `  sudo -E heretix-cli schedule on
-  sudo -E heretix-cli schedule on --apply kev --time 03:30`,
+	Example: `  sudo -E /usr/local/bin/heretix-cli schedule on
+  sudo -E /usr/local/bin/heretix-cli schedule on --apply kev --time 03:30`,
 	Args: cobra.NoArgs,
-	Run:  func(*cobra.Command, []string) { exitSchedule(runScheduleOn) },
+	Run:  func(cmd *cobra.Command, _ []string) { exitSchedule(cmd, runScheduleOn) },
 }
 
 var scheduleStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Show the nightly run, when it is next and how the last one ended",
 	Args:  cobra.NoArgs,
-	Run:   func(*cobra.Command, []string) { exitSchedule(runScheduleStatus) },
+	Run:   func(cmd *cobra.Command, _ []string) { exitSchedule(cmd, runScheduleStatus) },
 }
 
 var scheduleOffCmd = &cobra.Command{
 	Use:   "off",
 	Short: "Remove the nightly run and its access token",
 	Args:  cobra.NoArgs,
-	Run:   func(*cobra.Command, []string) { exitSchedule(runScheduleOff) },
+	Run:   func(cmd *cobra.Command, _ []string) { exitSchedule(cmd, runScheduleOff) },
 }
 
 var (
@@ -91,11 +96,11 @@ func init() {
 	rootCmd.AddCommand(scheduleCmd)
 }
 
-func exitSchedule(run func(context.Context, scheduleDeps) error) {
+func exitSchedule(cmd *cobra.Command, run func(context.Context, scheduleDeps) error) {
 	surviveClosedOutput()
 	ctx, stop := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer stop()
-	if err := run(ctx, scheduleDeps{Host: &schedule.Host{Runner: remediate.ExecRunner{}}, Out: termsafe.Writer(os.Stdout), Report: reportHost, Program: scheduledProgram, Root: isRoot()}); err != nil {
+	if err := run(ctx, scheduleDeps{Host: &schedule.Host{Runner: remediate.ExecRunner{}}, Out: termsafe.Writer(os.Stdout), Report: reportHost, Program: scheduledProgram, Flags: cmd.Flags(), Root: isRoot()}); err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
 		os.Exit(2)
 	}
@@ -109,6 +114,7 @@ type scheduleDeps struct {
 	// with plan also has them scanned and reads the update plan: everything a night needs.
 	Report  func(ctx context.Context, c *management.Client, hostname string, sched *inventory.Schedule, plan bool) error
 	Program func() (string, error)
+	Flags   *pflag.FlagSet
 	Root    bool
 }
 
@@ -122,6 +128,48 @@ func scheduledProgram() (string, error) {
 		return "", err
 	}
 	return schedule.TrustedProgram(self)
+}
+
+// installHint adds to the refusal of a program others could replace what to type instead: installing
+// it is not enough when the next try is "./heretix-cli" again.
+func installHint(err error, flags *pflag.FlagSet) error {
+	var u *schedule.UntrustedError
+	if !errors.As(err, &u) {
+		return err
+	}
+	if u.Program == schedule.InstallPath {
+		return fmt.Errorf("%w.\nLet only root change it, then run this again. To see who can now:\n  ls -ld %s", err, shellWord(u.Path))
+	}
+	return fmt.Errorf("%w.\nInstall it where only root can change it, and run it from there:\n  sudo install -m 0755 %s %s\n  sudo -E %s schedule on%s",
+		err, shellWord(u.Program), schedule.InstallPath, schedule.InstallPath, givenFlags(flags))
+}
+
+// givenFlags is the flags of this run as they would be typed again, without the token's value and
+// without a URL that carries a password.
+func givenFlags(flags *pflag.FlagSet) string {
+	var b strings.Builder
+	flags.Visit(func(f *pflag.Flag) {
+		value := f.Value.String()
+		if s, ok := f.Value.(pflag.SliceValue); ok {
+			value = strings.Join(s.GetSlice(), ",")
+		}
+		value = shellWord(value)
+		if f.Name == "token" || (f.Name == "url" && strings.Contains(value, "@")) {
+			value = "..."
+		}
+		fmt.Fprintf(&b, " --%s %s", f.Name, value)
+	})
+	return b.String()
+}
+
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./:,@%+=-]+$`)
+
+// shellWord quotes s for a shell when it needs it.
+func shellWord(s string) string {
+	if plainWord.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func reportHost(ctx context.Context, client *management.Client, hostname string, sched *inventory.Schedule, plan bool) error {
@@ -162,7 +210,7 @@ func runScheduleOn(ctx context.Context, d scheduleDeps) error {
 	}
 	program, err := d.Program()
 	if err != nil {
-		return err
+		return installHint(err, d.Flags)
 	}
 	cfg := schedule.Config{Time: scheduleTime, ApplyKEV: scheduleApply == "kev", Exclude: scheduleExclude, Hostname: scheduleHostname, Program: program}
 	if err := cfg.Validate(); err != nil {

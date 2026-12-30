@@ -250,14 +250,29 @@ Sets a Linux host up, once, to send its packages to heretix-management every nig
 
 > **Beta**: `--apply kev` is in beta. It changes packages while nobody is watching: start with hosts where a failed update does little harm. The nightly report without it is not in beta.
 
+**1. Install heretix-cli where only root can change it.** Root runs it every night, so `on` refuses a copy that others could replace, such as one in `/tmp` or a home directory:
+
+```bash
+sudo install -m 0755 heretix-cli /usr/local/bin/
+```
+
+**2. Create an access token** in heretix-management (**Settings → Access Tokens**) with the `import` scope, and with `--apply kev` also `scan` and `remediate`.
+
+**3. Set it up.** Use the full path: `./heretix-cli` would be the copy you downloaded, and `sudo` on RHEL-family hosts does not look in `/usr/local/bin`.
+
 ```bash
 export HERETIX_MANAGEMENT_URL=https://heretix.example.com
 export HERETIX_MANAGEMENT_TOKEN=hx_xxx
 
-sudo -E heretix-cli schedule on                  # collect and upload every night
-sudo -E heretix-cli schedule on --apply kev      # and apply the updates for known exploited vulnerabilities
-sudo heretix-cli schedule status                 # what it does, the next run, how the last one ended
-sudo heretix-cli schedule off                    # remove it, the token included
+sudo -E /usr/local/bin/heretix-cli schedule on                # collect and upload every night
+sudo -E /usr/local/bin/heretix-cli schedule on --apply kev    # and apply the updates for known exploited vulnerabilities
+```
+
+**Later:**
+
+```bash
+sudo /usr/local/bin/heretix-cli schedule status    # what it does, the next run, how the last one ended
+sudo /usr/local/bin/heretix-cli schedule off       # remove it, the token included
 ```
 
 `on` first collects and uploads once, to see that the URL and the token work; no update is applied then. When that fails, nothing is set up. Run `on` again to change something: the new flags replace the old ones, and only the URL and the token are remembered (the token is never sent to another URL than the one it was given for).
@@ -269,8 +284,6 @@ sudo heretix-cli schedule off                    # remove it, the token included
 | `--exclude` | (none) | With `--apply`: leave these source or binary packages out, e.g. `--exclude linux` (repeatable) |
 | `--hostname` | this host's name | The asset's hostname in heretix-management |
 | `--url`, `--token` | `$HERETIX_MANAGEMENT_URL`, `$HERETIX_MANAGEMENT_TOKEN` | As for `upload` |
-
-The access token needs the `import` scope, and with `--apply kev` also `scan` and `remediate`.
 
 **What it sets up.** A systemd timer and service, `heretix-cli-schedule`, that run the commands above (`systemctl cat heretix-cli-schedule` shows them), and `/etc/heretix-cli/schedule.env` with the URL, the token and the proxy and certificate variables `on` was run with, readable by root only. Nothing stays running between runs. The output is in `journalctl -u heretix-cli-schedule`, and a run that applies updates also keeps [its log](#apply-os-updates-remediate).
 
@@ -284,7 +297,7 @@ The access token needs the `import` scope, and with `--apply kev` also `scan` an
 - The token is kept as plain text, so a backup of `/etc` holds it too. `off` deletes the file; revoke the token in heretix-management (**Settings → Access Tokens**) to end it for good.
 - A token typed on the command line, after `--token` or `export`, stays in the shell's history. In bash, `read -rs HERETIX_MANAGEMENT_TOKEN && export HERETIX_MANAGEMENT_TOKEN` asks for it instead.
 - Tokens expire after at most 365 days. Run `on` with a new one before that.
-- heretix-cli must be installed where only root can change it, such as `/usr/local/bin`; `on` refuses otherwise. It does not update itself.
+- heretix-cli does not update itself. Install a new version over the old one; the schedule stays.
 - The SBOM of such a host says so ([`heretix:scheduled`](sbom.md#scheduled-hosts)).
 
 ## GitHub Dependency Submission (`submit`)

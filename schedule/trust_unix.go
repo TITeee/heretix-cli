@@ -34,7 +34,7 @@ func trusted(path string, owner uint32) error {
 		}
 		mode := info.Mode().Perm()
 		if st.Uid != owner || mode&0o002 != 0 || (mode&0o020 != 0 && st.Gid != 0 && st.Gid != debianStaff) {
-			return fmt.Errorf("%s can be changed by users other than root, and root would run %s every night: install heretix-cli with \"sudo install -m 0755 heretix-cli /usr/local/bin/\"", p, path)
+			return &UntrustedError{Program: path, Path: p}
 		}
 		if p == filepath.Dir(p) {
 			return nil
