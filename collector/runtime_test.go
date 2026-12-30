@@ -327,3 +327,36 @@ func TestReplacedLibraryOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestOldCode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("reads /proc, whose paths and links have no Windows counterpart")
+	}
+	root := t.TempDir()
+	unit := func(name string) string { return "0::/system.slice/" + name + "\n" }
+	code := func(file string) string { return "cccd-ccce r-xp 00028000 fd:01 5678    " + file + "\n" }
+	fakeProc(t, root, "1", code("/usr/lib64/libgcc_s-11-20221121.so.1 (deleted)"), "/usr/lib/systemd/systemd", "0::/init.scope\n", "systemd")
+	fakeProc(t, root, "10", code("/usr/lib64/libc.so.6 (deleted)"), "/usr/sbin/sshd", unit("sshd.service"), "sshd")
+	fakeProc(t, root, "11", code("/usr/lib64/libc.so.6 (deleted)"), "/usr/sbin/sshd", unit("sshd.service"), "sshd")
+	fakeProc(t, root, "12", code("/usr/lib64/libc.so.6"), "/usr/lib/polkit-1/polkitd (deleted)", unit("polkit.service"), "polkitd")
+	// Started again by its package during the update.
+	fakeProc(t, root, "20", code("/usr/lib64/libc.so.6"), "/usr/sbin/crond", unit("crond.service"), "crond")
+	// Code a program deleted itself, a data file, and what no package installed.
+	fakeProc(t, root, "30", code("/tmp/jna-1/jna.so (deleted)")+code("/memfd:jit (deleted)")+code("/dev/zero (deleted)"), "/usr/bin/java", unit("app.service"), "java")
+	fakeProc(t, root, "31", "5555-6666 r--p 00000000 fd:01 7777    /usr/lib/locale/locale-archive (deleted)\n", "/usr/bin/x", unit("data.service"), "x")
+	fakeProc(t, root, "32", code("/usr/local/lib/own.so (deleted)"), "/usr/local/bin/own", unit("own.service"), "own")
+	// Any user can name a process; the name must not write lines into root's log.
+	fakeProc(t, root, "40", code("/usr/lib64/libc.so.6 (deleted)"), "/usr/bin/evil", "0::/user.slice/session-1.scope\n", "a\nreboot\x1b[2J")
+
+	procs, err := readProcesses(root, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	services, processes := oldCode(procs)
+	if want := []string{"polkit.service", "sshd.service"}; !reflect.DeepEqual(services, want) {
+		t.Errorf("services = %q, want %q", services, want)
+	}
+	if want := []string{"a?reboot?[2J", "systemd"}; !reflect.DeepEqual(processes, want) {
+		t.Errorf("processes = %q, want %q", processes, want)
+	}
+}

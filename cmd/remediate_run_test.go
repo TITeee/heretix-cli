@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -118,6 +119,7 @@ func newDeps(t *testing.T, client *management.Client, runner remediate.Runner, u
 			atomic.AddInt32(uploads, 1)
 			return &management.ScanResult{NewAlerts: 0, ResolvedAlerts: 3}, nil
 		},
+		OldCode: func() ([]string, []string, error) { return []string{"nginx.service"}, []string{"bash"}, nil },
 	}, &out
 }
 
@@ -553,5 +555,61 @@ func TestThePlanNamesWhatIsNotUpdated(t *testing.T) {
 		Packages: []remediate.PackageResult{{Name: "nspr", Before: "4.39"}, {Name: "nss", Before: "3.1", Needs: "3.2"}}}})
 	if got := out.String(); !strings.Contains(got, `not a plain package name: "odd\x1b[31m name"`) || !strings.Contains(got, "3.1 -> 3.2") {
 		t.Errorf("plan:\n%s", got)
+	}
+}
+
+// The plan says nginx.service and bash. What the host says after the update is what counts.
+func TestRemediationListsWhatStillRunsOldCode(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		services, processes []string
+		err                 error
+		wantServices        []any
+		wantProcesses       []any
+	}{
+		{"restarted by its package", nil, nil, nil, []any{}, []any{}},
+		{"not in the plan", []string{"cron.service"}, nil, nil, []any{"cron.service"}, []any{}},
+		{"could not be checked", nil, nil, errors.New("no /proc"), []any{"nginx.service"}, []any{"bash"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var uploads int32
+			client := planServer(t, 148, 137, &uploads)
+			deps, out := newDeps(t, client, &ubuntuRunner{version: "3.0.13-0ubuntu3.4"}, &uploads)
+			deps.OldCode = func() ([]string, []string, error) {
+				if uploads != 2 {
+					t.Errorf("looked before the update was reported (uploads = %d)", uploads)
+				}
+				return tc.services, tc.processes, tc.err
+			}
+			cfg := baseConfig(t)
+			cfg.Apply, cfg.Yes = true, true
+			if code, err := runRemediation(t.Context(), cfg, deps); err != nil || code != 0 {
+				t.Fatalf("code = %d, err = %v", code, err)
+			}
+			reports := reportsOf(t)
+			if len(reports) != 1 {
+				t.Fatalf("reports = %v", reports)
+			}
+			restart := reports[0]["restart"].(map[string]any)
+			if !reflect.DeepEqual(restart["services"], tc.wantServices) || !reflect.DeepEqual(restart["processes"], tc.wantProcesses) {
+				t.Errorf("reported restart = %v", restart)
+			}
+			if got := strings.Contains(out.String(), "Restart (not done by heretix-cli)"); got != (len(tc.wantServices) > 0) {
+				t.Errorf("report:\n%s", out.String())
+			}
+			if got := strings.Contains(out.String(), "Warning: could not check what still runs the old code"); got != (tc.err != nil) {
+				t.Errorf("warning = %v:\n%s", got, out.String())
+			}
+		})
+	}
+}
+
+func TestACheckRunDoesNotLookForOldCode(t *testing.T) {
+	var uploads int32
+	client := planServer(t, 148, 137, &uploads)
+	deps, _ := newDeps(t, client, &ubuntuRunner{version: "3.0.13-0ubuntu3.4"}, &uploads)
+	deps.OldCode = func() ([]string, []string, error) { t.Error("looked"); return nil, nil, nil }
+	if code, err := runRemediation(t.Context(), baseConfig(t), deps); err != nil || code != 0 {
+		t.Fatalf("code = %d, err = %v", code, err)
 	}
 }

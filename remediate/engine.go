@@ -727,8 +727,8 @@ func (e *Engine) verify(ctx context.Context, o *Outcome) {
 	}
 }
 
-// Restarts are the services and processes to restart, and whether a reboot is needed, for the
-// steps that were applied.
+// Restarts are the services and processes the plan expects to need a restart, and whether a reboot
+// is needed, for the steps that were applied.
 func (o *Outcome) Restarts() (services, processes []string, reboot bool) {
 	seen := map[string]bool{}
 	add := func(dst *[]string, xs []string) {

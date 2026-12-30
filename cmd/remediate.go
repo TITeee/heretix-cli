@@ -179,6 +179,7 @@ func runRemediate(cmd *cobra.Command, args []string) {
 	deps := remediateDeps{
 		Client: client, Runner: remediate.ExecRunner{}, Manager: manager, Stdout: out, Secrets: []string{token},
 		Refresh: func(ctx context.Context) (*management.ScanResult, error) { return refreshHost(ctx, client, hostname) },
+		OldCode: collector.RunningOldCode,
 	}
 	if interactive {
 		deps.Ask = func(n int) bool { return askYesNo(fmt.Sprintf("Apply %d update(s) to this host?", n)) }

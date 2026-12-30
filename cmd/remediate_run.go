@@ -38,6 +38,8 @@ type remediateDeps struct {
 	Manager string
 	// Refresh collects the host's SBOM, uploads it and has it scanned; it returns what the scan found.
 	Refresh func(ctx context.Context) (*management.ScanResult, error)
+	// OldCode names the services, and the processes outside one, that run code replaced on disk.
+	OldCode func() (services, processes []string, err error)
 	// Ask says whether the person agrees to apply; nil only when --yes is set.
 	Ask    func(n int) bool
 	Stdout io.Writer // the report; stderr when --json
@@ -220,7 +222,17 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 		}
 	}
 
+	// The plan's list is from before the update. Packages restart some services themselves, so what
+	// still runs old code is looked up now.
 	services, processes, reboot := out.Restarts()
+	if applied > 0 {
+		if s, p, err := d.OldCode(); err != nil {
+			say("Warning: could not check what still runs the old code, so the restarts below are the plan's: %v", err)
+			log.Raw("could not check what still runs the old code (the restarts are the plan's): %v", err)
+		} else {
+			services, processes = s, p
+		}
+	}
 	res.Restart.Services, res.Restart.Processes, res.Reboot = nonNil(services), nonNil(processes), reboot
 	res.Result, res.ExitCode = out.ResultName(), out.ExitCode()
 	res.FinishedAt = now().UTC().Format(time.RFC3339)

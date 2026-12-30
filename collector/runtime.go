@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/TITeee/heretix-cli/inventory"
 )
@@ -59,6 +60,71 @@ func ApplyRuntime(inv *inventory.Inventory, scanPath string, verbose bool) error
 		log.Printf("[runtime] %d processes read, %d packages in use", len(procs), n)
 	}
 	return nil
+}
+
+// RunningOldCode names what runs OS code that has been replaced on disk since it started: the
+// systemd units, and the command names of processes outside one, each sorted. It needs root, as
+// ApplyRuntime does.
+//
+// The files are not traced to a package: after an upgrade the replaced one can belong to none
+// (libgcc_s-11-20221121.so.1 became libgcc_s-11-20240719.so.1), and its process would be missed.
+func RunningOldCode() (services, processes []string, err error) {
+	if !RuntimeApplies("/") {
+		return nil, nil, errors.New("the running processes can only be read on Linux")
+	}
+	if os.Geteuid() != 0 {
+		return nil, nil, errors.New("only root can read every running process")
+	}
+	procs, err := readProcesses("/proc", os.Getpid())
+	if err != nil {
+		return nil, nil, err
+	}
+	services, processes = oldCode(procs)
+	return services, processes, nil
+}
+
+func oldCode(procs []process) (services, processes []string) {
+	units, others := map[string]bool{}, map[string]bool{}
+	for _, p := range procs {
+		for file := range p.deleted {
+			if !isOSPath(file) {
+				continue
+			}
+			if strings.HasSuffix(p.unit, ".service") {
+				units[p.unit] = true
+			} else {
+				others[printable(p.unit)] = true
+			}
+			break
+		}
+	}
+	return sortedKeys(units), sortedKeys(others)
+}
+
+// printable is a command name without its control characters: any user can name a process, and a
+// line break in the name would let them write lines of their own into root's log.
+func printable(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, name)
+}
+
+// isOSPath says whether packages install files there. Programs also run code from files they
+// delete themselves (a library unpacked to /tmp, a memfd): that is not old, and a restart would
+// change nothing.
+func isOSPath(file string) bool {
+	if strings.HasPrefix(file, "/usr/local/") {
+		return false
+	}
+	for _, dir := range []string{"/usr/", "/lib/", "/lib64/", "/bin/", "/sbin/", "/opt/"} {
+		if strings.HasPrefix(file, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // process is what /proc says about one running process.
