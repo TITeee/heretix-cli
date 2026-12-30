@@ -82,7 +82,7 @@ var (
 func init() {
 	f := scheduleOnCmd.Flags()
 	f.StringVar(&scheduleTime, "time", "02:00", "When to run, HH:MM in the host's time zone; each run starts up to 30 minutes later, at random")
-	f.StringVar(&scheduleApply, "apply", "", "Also apply the updates that fix something known to be exploited: --apply kev")
+	f.StringVar(&scheduleApply, "apply", "", "Also apply the updates that fix something known to be exploited: --apply kev (beta)")
 	f.StringSliceVar(&scheduleExclude, "exclude", nil, "With --apply: not the updates of these source or binary packages (e.g. --exclude linux)")
 	f.StringVar(&scheduleHostname, "hostname", "", "The asset's hostname in heretix-management (default: this host's name)")
 	f.StringVar(&scheduleURL, "url", "", "heretix-management URL, e.g. https://heretix.example.com (default: $HERETIX_MANAGEMENT_URL)")

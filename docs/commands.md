@@ -8,7 +8,7 @@
 | [`detect`](#local-only-detection-detect) | Local security checks only | No |
 | [`upload`](#upload-to-heretix-management-upload) | Send an SBOM to heretix-management, which tracks its findings | No |
 | [`remediate`](#apply-os-updates-remediate) | Apply the OS updates heretix-management planned for this host (check only unless `--apply`) | No |
-| [`schedule`](#report-every-night-schedule) | Report this host to heretix-management every night, and optionally apply KEV updates | No |
+| [`schedule`](#report-every-night-schedule) | Report this host to heretix-management every night, and optionally apply KEV updates *(Beta)* | No |
 | [`submit`](#github-dependency-submission-submit) | Send an SBOM to GitHub's Dependency Submission API (Dependabot) | No |
 
 ## Package Collection (`collect`)
@@ -248,6 +248,8 @@ It needs an access token with the `remediate` scope (to read the plan and record
 
 Sets a Linux host up, once, to send its packages to heretix-management every night. With `--apply kev` the same run also applies the OS updates that fix vulnerabilities known to be exploited.
 
+> **Beta**: `--apply kev` is in beta. It changes packages while nobody is watching: start with hosts where a failed update does little harm. The nightly report without it is not in beta.
+
 ```bash
 export HERETIX_MANAGEMENT_URL=https://heretix.example.com
 export HERETIX_MANAGEMENT_TOKEN=hx_xxx
@@ -263,7 +265,7 @@ sudo heretix-cli schedule off                    # remove it, the token included
 | Flag of `on` | Default | Description |
 |---|---|---|
 | `--time` | `02:00` | When to run, `HH:MM` in the host's time zone. Each run starts up to 30 minutes later, at random, so that many hosts do not report at once |
-| `--apply kev` | (none) | Also apply the updates that fix something known to be exploited, as [`remediate --apply --yes --only kev`](#apply-os-updates-remediate) does. `kev` is the only value |
+| `--apply kev` | (none) | *(Beta)* Also apply the updates that fix something known to be exploited, as [`remediate --apply --yes --only kev`](#apply-os-updates-remediate) does. `kev` is the only value |
 | `--exclude` | (none) | With `--apply`: leave these source or binary packages out, e.g. `--exclude linux` (repeatable) |
 | `--hostname` | this host's name | The asset's hostname in heretix-management |
 | `--url`, `--token` | `$HERETIX_MANAGEMENT_URL`, `$HERETIX_MANAGEMENT_TOKEN` | As for `upload` |
