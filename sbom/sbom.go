@@ -291,6 +291,9 @@ func GenerateCycloneDX(inv *inventory.Inventory, gen Generator) *cdx.BOM {
 	if gen.Author != "" {
 		bom.Metadata.Authors = &[]cdx.OrganizationalContact{{Name: gen.Author}}
 	}
+	if inv.Scheduled {
+		bom.Metadata.Properties = &[]cdx.Property{{Name: "heretix:scheduled", Value: "true"}}
+	}
 	bom.Components = &components
 	bom.Dependencies = &depItems
 	if len(unknownDeps) > 0 {

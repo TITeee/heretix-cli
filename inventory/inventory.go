@@ -155,6 +155,9 @@ type Inventory struct {
 	// FailedCollectors are the sources that could not be read ("rpm"): their
 	// packages are missing from Packages.
 	FailedCollectors []string `json:"-"`
+	// Scheduled says that the host is set up to report by itself every night (heretix-cli
+	// schedule), so heretix-management can tell when it stops.
+	Scheduled bool `json:"-"`
 }
 
 // New creates an Inventory with metadata populated.

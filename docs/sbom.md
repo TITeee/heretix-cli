@@ -109,6 +109,10 @@ What the facts describe is the moment `collect` ran. A program that runs now and
 
 heretix-management shows the facts on the asset's packages and offers them as an alert filter. They are facts about the system, not a verdict: whether a vulnerability in a package nothing runs matters is still the operator's call.
 
+## Scheduled hosts
+
+The SBOM of a host that is set up to report every night ([`heretix-cli schedule`](commands.md#report-every-night-schedule)) has the property `heretix:scheduled` = `true` in `metadata.properties`, so that a reader can tell a host that has gone silent from one that is uploaded by hand now and then. It is absent otherwise, and in the SBOM of a directory, an image or a `--name` of its own.
+
 ## SBOM author
 
 `collect --author "Example Corp"` records the organization responsible for the SBOM as `metadata.authors`. The author is whoever ran the scan, not the tool, so heretix-cli writes none unless told.

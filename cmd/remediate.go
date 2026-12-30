@@ -19,6 +19,7 @@ import (
 	"github.com/TITeee/heretix-cli/management"
 	"github.com/TITeee/heretix-cli/remediate"
 	"github.com/TITeee/heretix-cli/sbom"
+	"github.com/TITeee/heretix-cli/schedule"
 	"github.com/TITeee/heretix-cli/termsafe"
 	"github.com/spf13/cobra"
 )
@@ -192,11 +193,26 @@ func runRemediate(cmd *cobra.Command, args []string) {
 // refreshHost collects this host's packages, uploads them and has heretix-management scan them, so
 // the plan is made from what the host has now.
 func refreshHost(ctx context.Context, client *management.Client, hostname string) (*management.ScanResult, error) {
+	return uploadHost(ctx, client, hostname, true, hostScheduled())
+}
+
+// hostScheduled reports whether this host is set up to report by itself (heretix-cli schedule).
+func hostScheduled() bool { return (&schedule.Host{}).Installed() }
+
+func hasPackageManager() error {
+	_, err := remediate.DetectManager(exec.LookPath)
+	return err
+}
+
+// uploadHost collects this host's packages and uploads them, and with scan has them scanned at
+// once. scheduled is what the SBOM says about the host (inventory.Inventory.Scheduled).
+func uploadHost(ctx context.Context, client *management.Client, hostname string, scan, scheduled bool) (*management.ScanResult, error) {
 	const scanPath = "/"
 	inv, err := unlessDone(ctx, func() (*inventory.Inventory, error) { return collectHost(scanPath) })
 	if err != nil {
 		return nil, err
 	}
+	inv.Scheduled = scheduled
 	bom := sbom.GenerateCycloneDX(inv, sbom.Generator{Name: "heretix-cli", Version: sbomVersion(), Lifecycle: inferLifecycle(scanPath, false)})
 	var buf strings.Builder
 	enc := cdx.NewBOMEncoder(&buf, cdx.BOMFileFormatJSON)
@@ -204,7 +220,7 @@ func refreshHost(ctx context.Context, client *management.Client, hostname string
 		return nil, fmt.Errorf("encode the SBOM: %w", err)
 	}
 	fmt.Fprintf(stderr, "  collected %d packages, uploading...\n", len(inv.Packages))
-	asset, err := client.Upload(ctx, []byte(buf.String()), management.ImportOptions{Hostname: hostname, Scan: true})
+	asset, err := client.Upload(ctx, []byte(buf.String()), management.ImportOptions{Hostname: hostname, Scan: scan})
 	if err != nil {
 		return nil, fmt.Errorf("upload failed: %w%s", err, uploadHint(err))
 	}

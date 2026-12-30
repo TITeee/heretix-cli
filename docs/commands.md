@@ -7,6 +7,8 @@
 | [`scan`](#one-shot-scan-scan) | `collect` + `check` in one command, and the local checks with `--local-checks` | Yes |
 | [`detect`](#local-only-detection-detect) | Local security checks only | No |
 | [`upload`](#upload-to-heretix-management-upload) | Send an SBOM to heretix-management, which tracks its findings | No |
+| [`remediate`](#apply-os-updates-remediate) | Apply the OS updates heretix-management planned for this host (check only unless `--apply`) | No |
+| [`schedule`](#report-every-night-schedule) | Report this host to heretix-management every night, and optionally apply KEV updates | No |
 | [`submit`](#github-dependency-submission-submit) | Send an SBOM to GitHub's Dependency Submission API (Dependabot) | No |
 
 ## Package Collection (`collect`)
@@ -241,6 +243,47 @@ It needs an access token with the `remediate` scope (to read the plan and record
 - **Before** (check runs, and before the `--apply` confirmation): updates whose installed version is no longer in the repositories are listed as *cannot be rolled back by the package manager*. Ubuntu's archive, for one, keeps only a release's first version and its newest update, so a version in between disappears as soon as a newer one is out; most Ubuntu updates are in this case. RHEL-family repositories usually keep the earlier builds of a minor release. Take a snapshot or backup first when you may need to go back.
 - **After an apply**: the report and the log give the command for each update: `dnf history undo <id>` (one dnf transaction per update, so each can be undone on its own; an update whose packages an earlier one already upgraded has no transaction of its own, and is undone with that one), or `apt-get install --allow-downgrades ... <package>=<old version>`. Run it yourself after checking it; a downgrade can be refused when the old version is gone, and does not undo a change the package made to its own data.
 - `--json` carries it per step as `rollback`: `state` (`possible`, `not-possible` or `unknown` when the repositories could not be asked), `missing` (the packages whose installed version is gone) and `command`.
+
+## Report every night (`schedule`)
+
+Sets a Linux host up, once, to send its packages to heretix-management every night. With `--apply kev` the same run also applies the OS updates that fix vulnerabilities known to be exploited.
+
+```bash
+export HERETIX_MANAGEMENT_URL=https://heretix.example.com
+export HERETIX_MANAGEMENT_TOKEN=hx_xxx
+
+sudo -E heretix-cli schedule on                  # collect and upload every night
+sudo -E heretix-cli schedule on --apply kev      # and apply the updates for known exploited vulnerabilities
+sudo heretix-cli schedule status                 # what it does, the next run, how the last one ended
+sudo heretix-cli schedule off                    # remove it, the token included
+```
+
+`on` first collects and uploads once, to see that the URL and the token work; no update is applied then. When that fails, nothing is set up. Run `on` again to change something: the new flags replace the old ones, and only the URL and the token are remembered (the token is never sent to another URL than the one it was given for).
+
+| Flag of `on` | Default | Description |
+|---|---|---|
+| `--time` | `02:00` | When to run, `HH:MM` in the host's time zone. Each run starts up to 30 minutes later, at random, so that many hosts do not report at once |
+| `--apply kev` | (none) | Also apply the updates that fix something known to be exploited, as [`remediate --apply --yes --only kev`](#apply-os-updates-remediate) does. `kev` is the only value |
+| `--exclude` | (none) | With `--apply`: leave these source or binary packages out, e.g. `--exclude linux` (repeatable) |
+| `--hostname` | this host's name | The asset's hostname in heretix-management |
+| `--url`, `--token` | `$HERETIX_MANAGEMENT_URL`, `$HERETIX_MANAGEMENT_TOKEN` | As for `upload` |
+
+The access token needs the `import` scope, and with `--apply kev` also `scan` and `remediate`.
+
+**What it sets up.** A systemd timer and service, `heretix-cli-schedule`, that run the commands above (`systemctl cat heretix-cli-schedule` shows them), and `/etc/heretix-cli/schedule.env` with the URL, the token and the proxy and certificate variables `on` was run with, readable by root only. Nothing stays running between runs. The output is in `journalctl -u heretix-cli-schedule`, and a run that applies updates also keeps [its log](#apply-os-updates-remediate).
+
+**Good to know.**
+
+- Linux hosts with systemd only; `--apply kev` needs `apt` or `dnf`.
+- Nothing is restarted and the host is never rebooted: an updated service runs its old code until you restart it.
+- A run missed because the host was off is not made up for at boot, so that no update starts in the middle of the day; the next night's run covers it.
+- An update can break something, and there is no automatic rollback. Start with hosts that can take it.
+- The token is on every host you set up, and whoever is root there can use it for what its scopes allow: an `import` token can replace the package list of any asset, `remediate` can read any host's update plan. It cannot apply anything on another host.
+- The token is kept as plain text, so a backup of `/etc` holds it too. `off` deletes the file; revoke the token in heretix-management (**Settings → Access Tokens**) to end it for good.
+- A token typed on the command line, after `--token` or `export`, stays in the shell's history. In bash, `read -rs HERETIX_MANAGEMENT_TOKEN && export HERETIX_MANAGEMENT_TOKEN` asks for it instead.
+- Tokens expire after at most 365 days. Run `on` with a new one before that.
+- heretix-cli must be installed where only root can change it, such as `/usr/local/bin`; `on` refuses otherwise. It does not update itself.
+- The SBOM of such a host says so ([`heretix:scheduled`](sbom.md#scheduled-hosts)).
 
 ## GitHub Dependency Submission (`submit`)
 

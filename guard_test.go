@@ -32,6 +32,7 @@ var startsPrograms = map[string]string{
 
 // Clients that follow redirects, or have them refused somewhere else.
 var clientsWithoutCheckRedirect = map[string]string{
+	"cmd/schedule.go":          "management.Client refuses redirects on each request (TestManagementRefusesRedirects)",
 	"cmd/upload.go":            "management.Client refuses redirects on each request (TestManagementRefusesRedirects)",
 	"cmd/remediate.go":         "management.Client refuses redirects on each request (TestManagementRefusesRedirects)",
 	"detector/depconfusion.go": "asks the public npm registry, and sends no secret",
