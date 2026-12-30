@@ -211,7 +211,7 @@ It needs an access token with the `remediate` scope (to read the plan and record
 | `--hostname` | this host's name | The asset's hostname in heretix-management. A guard: the plan is fetched for this asset only |
 | `--url`, `--token` | `$HERETIX_MANAGEMENT_URL`, `$HERETIX_MANAGEMENT_TOKEN` | As for `upload` |
 | `--json` | `false` | Print the result as JSON on standard output; the human-readable report goes to standard error. After an apply, `reported` says whether heretix-management recorded the run, and `reportError` why not |
-| `--timeout` | `30m` | Time allowed for the whole run |
+| `--timeout` | `30m` | Time allowed for the run. An update that has started is always finished (see **Stopping a run** below) |
 | `--log-dir` | `/var/log/heretix-cli` | Where the log of the run is kept |
 | `--keep-logs` | `30` | How many runs' logs to keep |
 | `--no-log` | `false` | Keep no log. Only allowed without `--apply` |
@@ -226,9 +226,11 @@ It needs an access token with the `remediate` scope (to read the plan and record
 - A package whose name is not a plain package name is never updated; the plan lists it as `not updated`. A step none of whose packages is installed after the update is reported as `not installed any more`, not as fixed or failed.
 - Commands are run without a shell, with arguments built by the cli, and without `HERETIX_MANAGEMENT_TOKEN` and `HERETIX_API_KEY` in their environment. A confirmation is asked once, unless `--yes`.
 
+**Stopping a run.** Ctrl+C, a `SIGTERM`, a lost SSH connection or the end of `--timeout` never ends `apt-get` or `dnf` in the middle of an update, which could leave packages half installed. The update under way is finished, no other is started, and the run then checks, uploads and records what it applied; any update it did not start is listed as skipped, and the exit code is then `1`. Stopped before its first update, a run changes nothing and exits `2`. An update that hangs is therefore waited for: end the package manager itself if you have to. `SIGKILL` cannot be held off.
+
 **Log.** Every run writes a text log, `/var/log/heretix-cli/remediate-<UTC time>.log` (directory mode `0700`, file `0600`), with each command, its exit code and output, the versions before and after, and the package manager's own record: the `dnf` transaction id (undo with `dnf history undo <id>`) or the `apt` history entry. The token is never written and credentials in repository URLs are masked. Each command's output is capped at 1 MB (the start and end are kept).
 
-**Exit codes.** `0` when there is nothing to do or every update is fixed (a check-only run always exits `0`); `1` when updates were applied but one is not fixed or failed; `2` on an error, such as a missing token, not running as root, or a plan that could not be fetched.
+**Exit codes.** `0` when there is nothing to do or every update is fixed (a check-only run always exits `0`); `1` when updates were applied but one is not fixed or failed, or the run was stopped before all of them; `2` on an error, such as a missing token, not running as root, or a plan that could not be fetched.
 
 ### Rolling back
 

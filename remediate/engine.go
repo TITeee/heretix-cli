@@ -151,6 +151,8 @@ type Outcome struct {
 	Commands []CommandResult `json:"commands"`
 	// Declined is true when the person said no to the final question.
 	Declined bool `json:"declined,omitempty"`
+	// Stopped is true when the run was told to stop, or ran out of time, before every update was started.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // Engine works one plan on one host.
@@ -164,7 +166,10 @@ type Engine struct {
 	Confirm func(ready []StepResult) bool
 	// Show is told the plan as the host sees it, before anything runs; nil shows nothing.
 	Show func(all []StepResult)
-	Now  func() time.Time
+	// Finishing is told that the run was asked to stop while the update of this source package was
+	// under way, which is waited for; nil says nothing.
+	Finishing func(sourcePackage string)
+	Now       func() time.Time
 }
 
 // Evaluate checks each step of the plan against what the host has: the manager it is for, the
@@ -301,7 +306,9 @@ func (e *Engine) run(ctx context.Context, o *Outcome, cmd Command, label string)
 func round1(f float64) float64 { return float64(int(f*10+0.5)) / 10 }
 
 // Run evaluates the plan, shows it, tries each step without changing anything, and, when it is
-// asked to apply and confirmed, applies each step and checks it.
+// asked to apply and confirmed, applies each step and checks it. When ctx ends before the first
+// update it is an error and nothing was changed; later, the update under way is finished, no
+// other is started, and what was applied is checked as usual.
 func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, error) {
 	o := &Outcome{Mode: "check"}
 	if e.Apply {
@@ -330,6 +337,9 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 
 	if up := e.Host.UpdateCommand(); up != nil {
 		if res, err := e.run(ctx, o, *up, "refresh the package lists"); err != nil || res.ExitCode != 0 {
+			if ctx.Err() != nil {
+				return nil, stoppedEarly(ctx)
+			}
 			return nil, fmt.Errorf("%s did not finish (the package lists could not be refreshed): see the log", up.Argv[0])
 		}
 	}
@@ -342,6 +352,10 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 		if !e.Host.SimulateOK(res.ExitCode) {
 			s.Status, s.Reason = "failed", fmt.Sprintf("the trial run failed (exit %d)", res.ExitCode)
 		}
+	}
+	// A command killed by the stop looks like one that failed.
+	if ctx.Err() != nil {
+		return nil, stoppedEarly(ctx)
 	}
 	if !e.Apply {
 		return o, nil
@@ -359,13 +373,28 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 		return o, nil
 	}
 
+	if ctx.Err() != nil {
+		return nil, stoppedEarly(ctx)
+	}
+
 	started := e.now().UTC().Format("2006-01-02  15:04:05")
 	// dnf's "last transaction" is whatever ran last: when a step upgrades nothing (the repositories
 	// are behind, or an earlier step already brought its packages along), it is the step before's.
 	// Only a new id is a step's own.
 	_, lastTx, _ := e.Host.TransactionRecord(ctx, started)
+	// From here on the host changes: ctx only says whether to start another update.
+	stop := ctx
+	ctx = context.WithoutCancel(ctx)
 	for _, s := range ready() {
+		if stop.Err() != nil {
+			o.Stopped = true
+			s.Status, s.Reason = "skipped", NotStarted
+			e.Log.Section("%s: %s", s.SourcePackage, NotStarted)
+			continue
+		}
+		told := e.whenStopped(stop, s.SourcePackage)
 		res, err := e.run(ctx, o, e.Host.ApplyCommand(s.pkgs), "update "+s.SourcePackage)
+		told()
 		if err != nil {
 			s.Status, s.Reason = "failed", err.Error()
 			continue
@@ -400,6 +429,31 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 	}
 	e.verify(ctx, o)
 	return o, nil
+}
+
+// NotStarted is the reason of a step left out because the run was stopped before its turn.
+const NotStarted = "not started: the run was stopped before it"
+
+func stoppedEarly(ctx context.Context) error {
+	return fmt.Errorf("stopped before anything was changed: %w", ctx.Err())
+}
+
+// whenStopped calls Finishing if stop ends before the returned function is called, which waits for
+// a call under way: both write to the same place.
+func (e *Engine) whenStopped(stop context.Context, sourcePackage string) (done func()) {
+	if e.Finishing == nil {
+		return func() {}
+	}
+	said := make(chan struct{})
+	cancel := context.AfterFunc(stop, func() {
+		defer close(said)
+		e.Finishing(sourcePackage)
+	})
+	return func() {
+		if !cancel() {
+			<-said
+		}
+	}
 }
 
 // NotOffered starts the reason of a step skipped because the repositories do not offer its fix yet.
@@ -607,8 +661,11 @@ func (o *Outcome) Restarts() (services, processes []string, reboot bool) {
 }
 
 // ExitCode is the run's: 0 when there was nothing to do or everything is fixed, 1 when an applied
-// step is not fixed or failed. A check run is 0.
+// step is not fixed or failed, or the run was stopped before every update. A check run is 0.
 func (o *Outcome) ExitCode() int {
+	if o.Stopped {
+		return 1
+	}
 	for _, s := range o.Steps {
 		if s.Status == "failed" || (s.Status == "applied" && s.Result == ResultNotFixed) {
 			return 1

@@ -133,12 +133,12 @@ func (h *Host) SimulateCommand(pkgs []string) Command {
 
 // ApplyCommand is the command that upgrades the packages that are installed and nothing else:
 // apt's --only-upgrade never installs a package that is not there, and dnf upgrade never does.
-// An existing configuration file is kept, and nothing is restarted.
+// An existing configuration file is kept, and nothing is restarted. Once started it is not stopped.
 func (h *Host) ApplyCommand(pkgs []string) Command {
 	if h.Manager == ManagerAPT {
-		return Command{Argv: append([]string{"apt-get", "install", "--only-upgrade", "-y", "-o", "Dpkg::Options::=--force-confold"}, pkgs...), Env: aptEnv}
+		return Command{Argv: append([]string{"apt-get", "install", "--only-upgrade", "-y", "-o", "Dpkg::Options::=--force-confold"}, pkgs...), Env: aptEnv, Finish: true}
 	}
-	return Command{Argv: append([]string{"dnf", "upgrade", "-y"}, pkgs...)}
+	return Command{Argv: append([]string{"dnf", "upgrade", "-y"}, pkgs...), Finish: true}
 }
 
 // UpdateCommand refreshes apt's package lists; dnf does it by itself.

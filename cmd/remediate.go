@@ -11,7 +11,6 @@ import (
 	"os/signal"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
@@ -88,7 +87,7 @@ func init() {
 	f.StringVar(&remediateURL, "url", "", "heretix-management URL, e.g. https://heretix.example.com (default: $HERETIX_MANAGEMENT_URL)")
 	f.StringVar(&remediateToken, "token", "", "Access token (default: $HERETIX_MANAGEMENT_TOKEN)")
 	f.BoolVar(&remediateJSON, "json", false, "Print the result as JSON on standard output (the report goes to standard error)")
-	f.StringVar(&remediateTimeout, "timeout", "30m", "Time allowed for the whole run")
+	f.StringVar(&remediateTimeout, "timeout", "30m", "Time allowed for the run; an update that has started is always finished")
 	f.StringVar(&remediateLogDir, "log-dir", remediate.DefaultLogDir, "Where the log of the run is kept")
 	f.IntVar(&remediateKeepLogs, "keep-logs", remediate.DefaultKeepLogs, "How many runs' logs to keep")
 	f.BoolVar(&remediateNoLog, "no-log", false, "Keep no log (only without --apply)")
@@ -155,7 +154,8 @@ func runRemediate(cmd *cobra.Command, args []string) {
 		fail("--apply needs --yes when there is no terminal to ask on")
 	}
 
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	surviveClosedOutput()
+	ctx, cancel := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer cancel()
 	ctx, cancelTimeout := context.WithTimeout(ctx, timeout)
 	defer cancelTimeout()

@@ -21,6 +21,9 @@ import (
 type Command struct {
 	Argv []string
 	Env  []string // KEY=VALUE
+	// Finish is set for a command that changes the host: once started it is left to end by itself,
+	// whatever becomes of the run. A package manager killed halfway leaves packages half installed.
+	Finish bool
 }
 
 // Result is what a command did. Output is its standard output and error together, as they came.
@@ -60,7 +63,16 @@ func (ExecRunner) Run(ctx context.Context, cmd Command) (Result, error) {
 	if len(cmd.Argv) == 0 {
 		return Result{}, errors.New("empty command")
 	}
+	if cmd.Finish {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
+		ctx = context.WithoutCancel(ctx)
+	}
 	c := exec.CommandContext(ctx, cmd.Argv[0], cmd.Argv[1:]...)
+	if cmd.Finish {
+		c.SysProcAttr = ownGroup()
+	}
 	c.Env = append(withoutOwnSecrets(os.Environ()), cmd.Env...)
 	out := &cappedBuffer{limit: MaxOutput}
 	c.Stdout, c.Stderr = out, out

@@ -164,6 +164,9 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 			say("")
 			printPlan(d.Stdout, plan, all)
 		},
+		Finishing: func(sourcePackage string) {
+			say("Stopping once the update of %s has finished: ended halfway it could leave packages half installed.", sourcePackage)
+		},
 	}
 	if cfg.Apply && !cfg.Yes {
 		engine.Confirm = func(ready []remediate.StepResult) bool {
@@ -189,6 +192,9 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 		}
 	}
 	if applied > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = finishContext(ctx)
+		defer cancel()
 		// What changed on the host is told to heretix-management, which resolves the alerts it fixed.
 		say("")
 		say("Telling heretix-management what changed...")
@@ -463,9 +469,9 @@ func printReport(w io.Writer, r *remediateResult, out *remediate.Outcome) {
 	for _, s := range out.Steps {
 		counts[s.Status]++
 	}
-	// Found after the plan was shown, when the repositories were asked.
+	// Known only after the plan was shown: the repositories were asked, or the run was stopped.
 	for _, s := range out.Steps {
-		if s.Status == "skipped" && strings.HasPrefix(s.Reason, remediate.NotOffered) {
+		if s.Status == "skipped" && (strings.HasPrefix(s.Reason, remediate.NotOffered) || s.Reason == remediate.NotStarted) {
 			fmt.Fprintf(w, "Skipped, %s: %s\n", s.Reason, s.SourcePackage)
 		}
 	}
