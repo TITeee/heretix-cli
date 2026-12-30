@@ -20,7 +20,8 @@ var uploadCmd = &cobra.Command{
 	Short: "Upload an SBOM to heretix-management",
 	Long: `Uploads a CycloneDX SBOM written by collect to heretix-management, which
 imports it into the asset its hostname names (creating the asset if new).
-heretix-management scans it on its own schedule, or from the asset's page.
+heretix-management scans it in the background right after (versions up to
+0.20.0: on its next scheduled scan).
 
 Needs an access token with the "import" scope, created in heretix-management
 under Settings -> Access Tokens.
@@ -119,8 +120,21 @@ func runUpload(cmd *cobra.Command, args []string) {
 	if asset.Updated {
 		action = "Updated"
 	}
-	fmt.Fprintf(stderr, "%s asset %q (hostname: %s). heretix-management scans it on its next scheduled scan, or run a scan from the asset's page.\n",
-		action, asset.Name, asset.Hostname)
+	fmt.Fprintf(stderr, "%s asset %q (hostname: %s). %s\n",
+		action, asset.Name, asset.Hostname, describeUploadScan(asset.Scan))
+}
+
+// describeUploadScan says when heretix-management scans what was uploaded. One that does not
+// scan after an import (up to 0.20.0) says nothing about it, so s is nil.
+func describeUploadScan(s *management.ScanResult) string {
+	switch {
+	case s != nil && s.Paused:
+		return "Automatic scans are paused in heretix-management, so it was not scanned."
+	case s != nil && s.Queued:
+		return "heretix-management scans it in the background now; the asset's page shows the result."
+	default:
+		return "heretix-management scans it on its next scheduled scan, or run a scan from the asset's page."
+	}
 }
 
 // describePreview renders a dry-run answer, ending in a note that nothing

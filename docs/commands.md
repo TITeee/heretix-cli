@@ -143,7 +143,7 @@ This command takes `collect`'s `--scan-path`, `--skip`, `--only` and `--verbose`
 
 ## Upload to heretix-management (`upload`)
 
-Uploads a CycloneDX SBOM written by `collect` to [heretix-management](https://github.com/TITeee/heretix-management), which imports it into the asset its hostname names, creating the asset if it is new. Re-uploading updates the asset incrementally. heretix-management scans it on its own schedule (daily by default), or from the asset's page with **Run Scan**; `upload` itself doesn't wait for or report findings. To fail a CI job on findings, use `scan` instead (see [CI/CD Examples](#cicd-examples)).
+Uploads a CycloneDX SBOM written by `collect` to [heretix-management](https://github.com/TITeee/heretix-management), which imports it into the asset its hostname names, creating the asset if it is new. Re-uploading updates the asset incrementally. heretix-management scans it in the background right after (versions up to 0.20.0: on its next scheduled scan, every three hours by default, or from the asset's page with **Run Scan**); `upload` itself doesn't wait for or report findings. To fail a CI job on findings, use `scan` instead (see [CI/CD Examples](#cicd-examples)).
 
 ```bash
 export HERETIX_MANAGEMENT_URL=https://heretix.example.com

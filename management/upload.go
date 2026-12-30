@@ -20,16 +20,19 @@ type Asset struct {
 	// Updated is true when the import updated an existing asset (HTTP 200)
 	// rather than creating one (HTTP 201).
 	Updated bool `json:"updated"`
-	// Scan is what the scan the import asked for (ImportOptions.Scan) found; nil when none was asked for.
+	// Scan is what the scan the import asked for (ImportOptions.Scan) found. When none was asked
+	// for, it says whether one was queued; nil from a heretix-management that does not scan then.
 	Scan *ScanResult `json:"scan"`
 }
 
-// ScanResult is heretix-management's answer to the scan an import asked for.
+// ScanResult is heretix-management's answer about the scan that follows an import.
 type ScanResult struct {
-	NewAlerts      int    `json:"newAlerts"`
-	ResolvedAlerts int    `json:"resolvedAlerts"`
-	Paused         bool   `json:"paused"`
-	Message        string `json:"message"`
+	NewAlerts      int `json:"newAlerts"`
+	ResolvedAlerts int `json:"resolvedAlerts"`
+	// Queued is set when the scan runs in the background, so there are no counts.
+	Queued  bool   `json:"queued"`
+	Paused  bool   `json:"paused"`
+	Message string `json:"message"`
 }
 
 // Preview is heretix-management's answer to a dry-run import: the asset an
