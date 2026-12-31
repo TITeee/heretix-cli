@@ -250,11 +250,18 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 
 	if applied > 0 {
 		// A summary only: the log and the commands' output stay on this host.
-		err := d.Client.ReportRun(ctx, runReport(res))
+		err := d.Client.ReportRun(ctx, runReport(res, out))
 		ok := err == nil
 		res.Reported = &ok
 		if err != nil {
 			res.ReportError = err.Error() + planHint(err)
+		}
+	} else if plan.TakesChecks {
+		// Nothing changed, but which updates the repositories do not offer is worth knowing there.
+		report := runReport(res, out)
+		report.CheckOnly = true
+		if err := d.Client.ReportRun(ctx, report); err != nil {
+			say("Warning: could not tell heretix-management which updates can be applied: %v%s", err, planHint(err))
 		}
 	}
 
@@ -296,12 +303,15 @@ func runRemediation(ctx context.Context, cfg remediateConfig, d remediateDeps) (
 	return res.ExitCode, nil
 }
 
-// runReport is the summary heretix-management keeps of a run that applied updates.
-func runReport(res *remediateResult) management.RunReport {
-	r := management.RunReport{Hostname: res.Host, Run: res.Run, CLIVersion: res.CLIVersion, Result: res.Result, ExitCode: res.ExitCode, Reboot: res.Reboot}
+// runReport is the summary heretix-management gets of a run.
+func runReport(res *remediateResult, out *remediate.Outcome) management.RunReport {
+	r := management.RunReport{Hostname: res.Host, Run: res.Run, CLIVersion: res.CLIVersion, Result: res.Result, ExitCode: res.ExitCode, Reboot: res.Reboot, RepositoriesAsked: out.RepositoriesAsked}
 	r.Steps = make([]management.RunReportStep, 0, len(res.Steps))
 	for _, s := range res.Steps {
 		step := management.RunReportStep{SourcePackage: s.SourcePackage, Status: s.Status, Result: s.Result}
+		if s.NotOffered || s.Status == "failed" || s.Result == remediate.ResultNotFixed {
+			step.NotOffered, step.Newest, step.Needs = s.NotOffered, s.Newest, s.Needs
+		}
 		step.Findings.Total, step.Findings.KEV = s.Findings.Total, s.Findings.KEV
 		r.Steps = append(r.Steps, step)
 	}

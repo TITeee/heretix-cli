@@ -14,18 +14,22 @@ import (
 // RunReportSchema is the version of the run report heretix-management reads.
 const RunReportSchema = 1
 
-// RunReport is what remediate tells heretix-management after it applied updates: a summary only.
-// The log and the commands' output stay on the host. heretix-management keeps it as one line of
-// its audit log.
+// RunReport is what remediate tells heretix-management of a run: a summary only.
+// The log and the commands' output stay on the host. heretix-management keeps one that
+// applied something as one line of its audit log, and of the last one why updates were left out.
 type RunReport struct {
-	Schema     int             `json:"schema"`
-	Hostname   string          `json:"hostname"`
-	Run        string          `json:"run"`
-	CLIVersion string          `json:"cliVersion"`
-	Result     string          `json:"result"`
-	ExitCode   int             `json:"exitCode"`
-	Steps      []RunReportStep `json:"steps"`
-	Alerts     struct {
+	Schema     int    `json:"schema"`
+	Hostname   string `json:"hostname"`
+	Run        string `json:"run"`
+	CLIVersion string `json:"cliVersion"`
+	Result     string `json:"result"`
+	ExitCode   int    `json:"exitCode"`
+	// CheckOnly is true when the run applied nothing.
+	CheckOnly bool `json:"checkOnly,omitempty"`
+	// RepositoriesAsked is true when NotOffered was found out for every step.
+	RepositoriesAsked bool            `json:"repositoriesAsked,omitempty"`
+	Steps             []RunReportStep `json:"steps"`
+	Alerts            struct {
 		Before RunReportCounts  `json:"before"`
 		After  *RunReportCounts `json:"after,omitempty"`
 	} `json:"alerts"`
@@ -42,7 +46,12 @@ type RunReportStep struct {
 	SourcePackage string `json:"sourcePackage"`
 	Status        string `json:"status"`
 	Result        string `json:"result,omitempty"`
-	Findings      struct {
+	// NotOffered: the repositories do not offer the fix; Newest is what they have instead. Needs is
+	// the version the plan asks for, given with a step that is not offered, failed or is not fixed.
+	NotOffered bool   `json:"notOffered,omitempty"`
+	Newest     string `json:"newest,omitempty"`
+	Needs      string `json:"needs,omitempty"`
+	Findings   struct {
 		Total int `json:"total"`
 		KEV   int `json:"kev"`
 	} `json:"findings"`

@@ -93,10 +93,19 @@ type StepResult struct {
 	// anything changes; nil when the step is not to be applied.
 	Rollback *StepRollback `json:"rollback,omitempty"`
 
-	fix  map[string]string // the version each package must reach; none for one the plan names none for
-	pkgs []string
-	txID string
-	inst map[string]Installed
+	// Needs is the highest version the plan asks for, NotOffered that the repositories do not offer
+	// the fix, and Newest the newest versions they have then. Also set for a step the filter left
+	// out, for heretix-management to show; the report on the host leaves those out as before.
+	Needs      string `json:"-"`
+	NotOffered bool   `json:"-"`
+	Newest     string `json:"-"`
+
+	// lookUp is a step the filter left out whose fix is only looked for in the repositories.
+	lookUp bool
+	fix    map[string]string // the version each package must reach; none for one the plan names none for
+	pkgs   []string
+	txID   string
+	inst   map[string]Installed
 }
 
 // NoOwnTransaction is the record of a dnf step that made no transaction: it upgraded nothing, or an
@@ -154,6 +163,9 @@ type Outcome struct {
 	Declined bool `json:"declined,omitempty"`
 	// Stopped is true when the run was told to stop, or ran out of time, before every update was started.
 	Stopped bool `json:"stopped,omitempty"`
+	// RepositoriesAsked is true when the repositories said, for every step that is not at its fix,
+	// what they offer.
+	RepositoriesAsked bool `json:"-"`
 }
 
 // Engine works one plan on one host.
@@ -201,6 +213,7 @@ func (e *Engine) Evaluate(ctx context.Context, plan *management.Plan) ([]StepRes
 			Findings: StepFindings{Total: s.Findings.Total, KEV: s.Findings.KEV, MaxSeverity: s.Findings.MaxSeverity},
 			Reboot:   s.Reboot,
 			Restart:  StepRestart{Known: s.Restart.Known, Services: s.Restart.Services, Processes: s.Restart.Processes},
+			Needs:    e.highestTarget(s),
 		}
 		for _, c := range s.Checks {
 			if c.Level != "ok" {
@@ -210,6 +223,7 @@ func (e *Engine) Evaluate(ctx context.Context, plan *management.Plan) ([]StepRes
 		skip := func(reason string) { r.Status, r.Reason = "skipped", reason; out = append(out, r) }
 
 		if reason := e.Filter.Reason(s); reason != "" {
+			e.evaluateLeftOut(ctx, s, &r)
 			skip(reason)
 			continue
 		}
@@ -238,20 +252,11 @@ func (e *Engine) Evaluate(ctx context.Context, plan *management.Plan) ([]StepRes
 			skip("none of its packages is installed any more")
 			continue
 		}
-		r.fix = fixesOf(e.Host.Manager, s, sortedKeys(have))
-		r.inst = have
-		below := false
+		e.compareWithFix(s, &r, have)
 		for _, n := range sortedKeys(have) {
-			p, fix := have[n], r.fix[n]
-			r.Packages = append(r.Packages, PackageResult{Name: n, Before: p.Version, Needs: fix})
-			if fix == "" || e.Host.older(p, fix) {
-				r.pkgs = append(r.pkgs, n)
-				below = below || fix != ""
-			}
+			r.Packages = append(r.Packages, PackageResult{Name: n, Before: have[n].Version, Needs: r.fix[n]})
 		}
-		// A package with no version to reach goes along with the others; it is no reason to update.
-		if len(r.pkgs) == 0 || (len(r.fix) > 0 && !below) {
-			r.pkgs = nil
+		if len(r.pkgs) == 0 {
 			skip("already at the fix")
 			continue
 		}
@@ -259,6 +264,53 @@ func (e *Engine) Evaluate(ctx context.Context, plan *management.Plan) ([]StepRes
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// compareWithFix sets the version each installed package must reach and the packages below it, none
+// when the step is at its fix.
+func (e *Engine) compareWithFix(s management.Step, r *StepResult, have map[string]Installed) {
+	r.fix, r.inst = fixesOf(e.Host.Manager, s, sortedKeys(have)), have
+	below := false
+	for _, n := range sortedKeys(have) {
+		p, fix := have[n], r.fix[n]
+		if fix == "" || e.Host.older(p, fix) {
+			r.pkgs = append(r.pkgs, n)
+			below = below || fix != ""
+		}
+	}
+	// A package with no version to reach goes along with the others; it is no reason to update.
+	if len(r.fix) > 0 && !below {
+		r.pkgs = nil
+	}
+}
+
+// evaluateLeftOut looks at a step the filter leaves out, so that its fix can be looked for in the
+// repositories. It is never updated, and nothing that goes wrong here matters to the run.
+func (e *Engine) evaluateLeftOut(ctx context.Context, s management.Step, r *StepResult) {
+	if s.Manager != e.Host.Manager {
+		return
+	}
+	names := slices.DeleteFunc(slices.Clone(s.Packages), func(n string) bool { return !IsSafeToken(n) })
+	if len(names) == 0 {
+		return
+	}
+	have, err := e.Host.QueryInstalled(ctx, names)
+	if err != nil || len(have) == 0 {
+		return
+	}
+	e.compareWithFix(s, r, have)
+	r.lookUp = len(r.pkgs) > 0
+}
+
+// highestTarget is the highest version the plan has the step reach, "" when it names none.
+func (e *Engine) highestTarget(s management.Step) string {
+	best := ""
+	for _, t := range s.Fix.Targets {
+		if IsSafeToken(t.Version) && (best == "" || e.compare(t.Version, best) > 0) {
+			best = t.Version
+		}
+	}
+	return best
 }
 
 // fixesOf is the version each of the packages must reach, empty when the plan names none (a
@@ -411,11 +463,18 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 		}
 		return r
 	}
-	if len(ready()) == 0 {
+	var leftOut []*StepResult
+	for i := range o.Steps {
+		if o.Steps[i].lookUp {
+			leftOut = append(leftOut, &o.Steps[i])
+		}
+	}
+	if len(ready())+len(leftOut) == 0 {
+		o.RepositoriesAsked = true
 		return o, nil
 	}
 
-	if e.Trying != nil {
+	if e.Trying != nil && len(ready()) > 0 {
 		e.Trying(len(ready()))
 	}
 	if up := e.Host.UpdateCommand(); up != nil {
@@ -423,13 +482,18 @@ func (e *Engine) Run(ctx context.Context, plan *management.Plan) (*Outcome, erro
 			if ctx.Err() != nil {
 				return nil, stoppedEarly(ctx)
 			}
+			if len(ready()) == 0 {
+				return o, nil // only looking: there is nothing to update that this would stop
+			}
 			if _, locked := e.Host.LockedOut(res); err == nil && locked {
 				return nil, fmt.Errorf("%s: %s, so nothing was changed", up.Argv[0], LockHeld)
 			}
 			return nil, fmt.Errorf("%s did not finish (the package lists could not be refreshed): see the log", up.Argv[0])
 		}
 	}
-	e.checkRepositories(ctx, o, ready())
+	asked := e.checkRepositories(ctx, o, ready())
+	// Asked apart, so that nothing about these can get in the way of the updates to apply.
+	o.RepositoriesAsked = e.lookUpOffers(ctx, o, leftOut) && asked
 	for _, s := range ready() {
 		res, err := e.run(ctx, o, e.Host.SimulateCommand(s.pkgs), "try "+s.SourcePackage+" (nothing changes)")
 		if err != nil {
@@ -578,23 +642,17 @@ const NotOffered = "the repositories do not offer the fix yet"
 // comes some days after Red Hat's fix; a mirror can be behind): upgrading would change nothing, or
 // not enough. For the others it says whether the version each package has now is still on offer:
 // if it is not, the package manager cannot put it back.
-func (e *Engine) checkRepositories(ctx context.Context, o *Outcome, steps []*StepResult) {
-	var names []string
-	for _, s := range steps {
-		names = append(names, s.pkgs...)
+// It returns whether the repositories answered.
+func (e *Engine) checkRepositories(ctx context.Context, o *Outcome, steps []*StepResult) bool {
+	if len(steps) == 0 {
+		return true
 	}
-	if len(names) == 0 {
-		return
-	}
-	res, err := e.run(ctx, o, e.Host.AvailableCommand(names), "what the repositories offer (for the fix and for a rollback; nothing changes)")
-	var offered map[string]map[string]bool
-	if err == nil && res.ExitCode == 0 {
-		offered = e.Host.ParseAvailable(res.Output)
-	}
+	offered := e.offers(ctx, o, steps, "what the repositories offer (for the fix and for a rollback; nothing changes)")
 	for _, s := range steps {
 		if offered != nil {
 			if newest, ok := e.fixOnOffer(s, offered); !ok {
 				s.Status, s.Reason = "skipped", NotOffered+" (newest on offer: "+newest+")"
+				s.NotOffered, s.Newest = true, e.newestVersions(s, offered)
 				e.Log.Line("%-28s skipped: %s", s.SourcePackage, s.Reason)
 				continue
 			}
@@ -618,6 +676,64 @@ func (e *Engine) checkRepositories(ctx context.Context, o *Outcome, steps []*Ste
 			e.Log.Line("%-28s rollback %s", s.SourcePackage, rb.State)
 		}
 	}
+	return offered != nil
+}
+
+// lookUpOffers says of the steps the filter left out whether the repositories offer their fix.
+func (e *Engine) lookUpOffers(ctx context.Context, o *Outcome, steps []*StepResult) bool {
+	if len(steps) == 0 {
+		return true
+	}
+	offered := e.offers(ctx, o, steps, "what the repositories offer of the updates left out (they are not updated)")
+	if offered == nil {
+		return false
+	}
+	for _, s := range steps {
+		if _, ok := e.fixOnOffer(s, offered); !ok {
+			s.NotOffered, s.Newest = true, e.newestVersions(s, offered)
+			e.Log.Line("%-28s %s", s.SourcePackage, NotOffered)
+		}
+	}
+	return true
+}
+
+// offers asks the repositories for the versions of the steps' packages; nil when they did not answer.
+func (e *Engine) offers(ctx context.Context, o *Outcome, steps []*StepResult, why string) map[string]map[string]bool {
+	var names []string
+	for _, s := range steps {
+		names = append(names, s.pkgs...)
+	}
+	res, err := e.run(ctx, o, e.Host.AvailableCommand(names), why)
+	if err != nil || res.ExitCode != 0 {
+		return nil
+	}
+	return e.Host.ParseAvailable(res.Output)
+}
+
+func (e *Engine) newestOf(versions map[string]bool) string {
+	best := ""
+	for v := range versions {
+		if best == "" || e.compare(v, best) > 0 {
+			best = v
+		}
+	}
+	return best
+}
+
+// newestVersions are the newest versions on offer of the packages that have to reach the fix, each
+// once (packages of one source mostly share theirs), at most three; "" when there are none.
+func (e *Engine) newestVersions(s *StepResult, offered map[string]map[string]bool) string {
+	var out []string
+	for _, name := range s.pkgs {
+		if s.fix[name] == "" && len(s.fix) > 0 {
+			continue
+		}
+		// dnf writes the epoch out even when there is none.
+		if v := strings.TrimPrefix(e.newestOf(offered[name]), "0:"); v != "" && !slices.Contains(out, v) && len(out) < 3 {
+			out = append(out, v)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // fixOnOffer says whether the repositories offer, for at least one of the step's packages, a
@@ -626,18 +742,9 @@ func (e *Engine) checkRepositories(ctx context.Context, o *Outcome, steps []*Ste
 // source version: it is compared only for a package whose version is its source's (most); for one
 // that is not (a metapackage, a different numbering), any newer version is taken as reaching it.
 func (e *Engine) fixOnOffer(s *StepResult, offered map[string]map[string]bool) (string, bool) {
-	newestOf := func(name string) string {
-		best := ""
-		for v := range offered[name] {
-			if best == "" || e.compare(v, best) > 0 {
-				best = v
-			}
-		}
-		return best
-	}
 	var shown []string
 	for _, name := range s.pkgs {
-		newest := newestOf(name)
+		newest := e.newestOf(offered[name])
 		if newest == "" {
 			shown = append(shown, name+" none")
 			continue

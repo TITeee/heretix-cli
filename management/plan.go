@@ -23,6 +23,9 @@ type Plan struct {
 	AlertCount  int       `json:"alertCount"`
 	KEVCount    int       `json:"kevCount"`
 	Steps       []Step    `json:"steps"`
+	// TakesChecks is true when heretix-management also takes the report of a run that applied
+	// nothing, and shows why an update was left out (after 0.20.0).
+	TakesChecks bool `json:"takesChecks"`
 	NotApplied  struct {
 		Dependencies             int `json:"dependencies"`
 		Products                 int `json:"products"`

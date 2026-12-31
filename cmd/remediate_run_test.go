@@ -26,7 +26,15 @@ var (
 	runReportsMu sync.Mutex
 	runReports   = map[string][]map[string]any{}
 	refuseRuns   = map[string]bool{}
+	// takesChecks are the tests whose heretix-management takes the report of a check-only run.
+	takesChecks = map[string]bool{}
 )
+
+func takeChecks(t *testing.T) {
+	runReportsMu.Lock()
+	defer runReportsMu.Unlock()
+	takesChecks[t.Name()] = true
+}
 
 func reportsOf(t *testing.T) []map[string]any {
 	runReportsMu.Lock()
@@ -79,6 +87,12 @@ func planServer(t *testing.T, before, after int, uploads *int32) *management.Cli
 			}},
 			"notApplied": map[string]any{"dependencies": 2, "products": 0, "noFix": 1, "osUpdatesWithoutPackages": 0},
 		}
+		runReportsMu.Lock()
+		if takesChecks[t.Name()] {
+			body["takesChecks"] = true
+			body["steps"].([]any)[0].(map[string]any)["fix"].(map[string]any)["targets"] = []any{map[string]any{"from": "3.0.13-0ubuntu3.4", "version": fix}}
+		}
+		runReportsMu.Unlock()
 		_ = json.NewEncoder(w).Encode(body)
 	}))
 	t.Cleanup(srv.Close)
@@ -536,6 +550,46 @@ func TestRemediationSaysWhichFixesAreNotOfferedYet(t *testing.T) {
 	}
 	if uploads != 1 {
 		t.Errorf("uploads = %d: nothing changed, so nothing to tell", uploads)
+	}
+}
+
+// heretix-management shows why nothing was updated; the log and the commands stay here.
+func TestACheckRunReportsWhatIsNotOffered(t *testing.T) {
+	takeChecks(t)
+	for _, apply := range []bool{false, true} {
+		var uploads int32
+		deps, out := newDeps(t, planServer(t, 148, 137, &uploads), &behindRunner{ubuntuRunner{version: "3.0.13-0ubuntu3.4"}}, &uploads)
+		cfg := baseConfig(t)
+		cfg.Apply, cfg.Yes = apply, apply
+		if code, err := runRemediation(t.Context(), cfg, deps); err != nil || code != 0 {
+			t.Fatalf("code %d err %v\n%s", code, err, out.String())
+		}
+	}
+	reps := reportsOf(t)
+	if len(reps) != 2 {
+		t.Fatalf("reports = %v", reps)
+	}
+	for _, rep := range reps {
+		step := rep["steps"].([]any)[0].(map[string]any)
+		if rep["checkOnly"] != true || rep["repositoriesAsked"] != true || step["notOffered"] != true ||
+			step["newest"] != "3.0.13-0ubuntu3.4" || step["needs"] != "3.0.13-0ubuntu3.5" {
+			t.Errorf("report = %v", rep)
+		}
+	}
+}
+
+func TestACheckRunThatCannotBeReportedOnlyWarns(t *testing.T) {
+	takeChecks(t)
+	runReportsMu.Lock()
+	refuseRuns[t.Name()] = true
+	runReportsMu.Unlock()
+	var uploads int32
+	deps, out := newDeps(t, planServer(t, 148, 137, &uploads), &ubuntuRunner{version: "3.0.13-0ubuntu3.4"}, &uploads)
+	if code, err := runRemediation(t.Context(), baseConfig(t), deps); err != nil || code != 0 {
+		t.Fatalf("code %d err %v", code, err)
+	}
+	if !strings.Contains(out.String(), "Warning: could not tell heretix-management") {
+		t.Errorf("no warning:\n%s", out.String())
 	}
 }
 
