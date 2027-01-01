@@ -188,6 +188,11 @@ func (h *Host) SimulateOK(exit int) bool {
 	return exit == 0
 }
 
+// untranslatedEnv is for a command whose labels are read: dnf translates them ("Transaction ID" is
+// not there to find on a host set to Japanese). LANGUAGE too, which dnf, written in Python, reads
+// before LC_ALL.
+var untranslatedEnv = []string{"LC_ALL=C", "LANGUAGE=C"}
+
 var dnfTransaction = regexp.MustCompile(`(?m)^\s*Transaction ID\s*:\s*(\d+)`)
 
 // TransactionRecord says where the package manager recorded the last change, so it can be undone:
@@ -197,7 +202,7 @@ func (h *Host) TransactionRecord(ctx context.Context, since string) (record, id 
 	if h.Manager == ManagerAPT {
 		return "/var/log/apt/history.log  Start-Date: " + since, "", Result{}
 	}
-	res, err := h.Runner.Run(ctx, Command{Argv: []string{"dnf", "history", "info", "last"}})
+	res, err := h.Runner.Run(ctx, Command{Argv: []string{"dnf", "history", "info", "last"}, Env: untranslatedEnv})
 	if err != nil || res.ExitCode != 0 {
 		return "", "", res
 	}

@@ -29,6 +29,8 @@ type fakeHost struct {
 	calls []Command
 	// goneAfterApply are packages an upgrade takes away (replaced by another).
 	goneAfterApply []string
+	// translated is a host set to another language: dnf's labels are in it unless asked otherwise.
+	translated bool
 }
 
 // available answers apt-cache madison and dnf repoquery.
@@ -107,7 +109,11 @@ func (f *fakeHost) Run(_ context.Context, c Command) (Result, error) {
 			if f.tx == 0 {
 				return Result{ExitCode: 1, Output: "No transaction which manipulates package exists."}, nil
 			}
-			ok.Output = fmt.Sprintf("Transaction ID : %d\nBegin time     : now\n", f.tx)
+			label := "Transaction ID"
+			if f.translated && !(slices.Contains(c.Env, "LC_ALL=C") && slices.Contains(c.Env, "LANGUAGE=C")) {
+				label = "トランザクション ID"
+			}
+			ok.Output = fmt.Sprintf("%s : %d\nBegin time     : now\n", label, f.tx)
 			return ok, nil
 		}
 		if has("repoquery") {
@@ -434,6 +440,20 @@ func TestDnfAppliesAndRecordsTheTransaction(t *testing.T) {
 		t.Errorf("step = %+v", s)
 	}
 	if !strings.Contains(s.Record, "dnf transaction 47") || !strings.Contains(s.Record, "dnf history undo 47") {
+		t.Errorf("record = %q", s.Record)
+	}
+}
+
+// On a host set to Japanese, dnf writes "トランザクション ID": the id was not found, and the run
+// said the update had no transaction, with no command to undo it.
+func TestDnfTransactionIsReadOnAHostInAnotherLanguage(t *testing.T) {
+	h := rhel()
+	h.translated = true
+	out, err := newEngine(t, h).Run(t.Context(), planOf(rpmStep("1:3.2.2-6.el9_5.1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := out.Steps[0]; !strings.Contains(s.Record, "dnf history undo 47") {
 		t.Errorf("record = %q", s.Record)
 	}
 }
