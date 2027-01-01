@@ -21,7 +21,7 @@ How `collect` finds packages in each ecosystem, and how it tags packages that ar
 | Runtimes outside a package manager | Node.js, Python and Java unpacked or built from source (the official `node`, `python` and `eclipse-temurin` images, nvm, pyenv), read from files the install writes — see [Runtimes](#runtimes-outside-a-package-manager) | Linux / Windows (Java) |
 | Maven (Java) | `pom.xml`; with `--build-tools`, resolved with `mvn dependency:tree`‡ | Linux / Windows |
 | Gradle (Java/Kotlin) | `gradle.lockfile` / `build.gradle` / `build.gradle.kts` | Linux / Windows |
-| Java artifacts | `*.jar`, `*.war`, `*.ear` — reads `META-INF/maven/*/pom.properties`, recurses into `WEB-INF/lib` and `BOOT-INF/lib` | Linux / Windows |
+| Java artifacts | `*.jar`, `*.war`, `*.ear` — reads `META-INF/maven/*/pom.properties`, recurses into `WEB-INF/lib` and `BOOT-INF/lib`; for a library without it, see [Java libraries without coordinates](#java-libraries-without-coordinates) | Linux / Windows |
 | Windows Server | The registry: release, installation type and OS build including the UBR, the .NET Framework releases installed with the highest file version of each runtime, Exchange Server with its build, and SQL Server instances with their builds — see [Windows Server](#windows-server)* | Windows only |
 
 \* Only runs for a whole-system scan (`--scan-path` at the filesystem root, the default with no `--image`): skipped for `--image`/`--dockerfile` scans and for any `--scan-path` narrower than the root, since `pip`/`npm`/`pnpm` here always query this process's own host environment regardless of `--scan-path` — never the extracted image or the scanned subdirectory.
@@ -183,6 +183,15 @@ Packages installed with `npm install -g`, npm's own dependencies (every image bu
 - **Bun.** `bun.lock` and `bun.lockb` are not read. The packages `bun install` puts in `node_modules` are; a project with neither those nor another lock file is named in a warning.
 - **Not read:** links, and libraries a package carries inside itself outside `node_modules`. The application's own `package.json` is not reported as a package either: a private application's name can be the same as a public package's.
 - **npm in an image.** Its dependencies are reported although an application rarely runs npm. Removing npm from the final image (`rm -rf /usr/local/lib/node_modules/npm`) removes the findings with it.
+
+## Java libraries without coordinates
+
+Maven writes a library's groupId, artifactId and version into its JAR. Gradle and Ant do not, so the JARs of Spring, Tomcat, Hibernate and others do not say what they are. `collect` identifies them from a list of the Maven packages that security advisories name, built into heretix-cli:
+
+- **The file name gives the artifact and the version** (`spring-core-6.1.0.jar`), or the manifest the version when the name has none. The list gives the groupId, and the JAR's classes must be where that groupId says (`org/springframework`). When more than one groupId is possible, nothing is reported.
+- **Tomcat** is read from its manifests. `catalina.jar` also gives `org.apache.tomcat:tomcat`, the name many advisories use for Tomcat itself.
+- These components carry `heretix:identified-by: file-name` in the SBOM.
+- **Not found:** a renamed JAR, a library without an advisory when this version of heretix-cli was released, and a library whose classes were merged into another JAR without its `pom.properties`.
 
 ## OS-managed language packages
 

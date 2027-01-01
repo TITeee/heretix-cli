@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
@@ -164,6 +165,7 @@ func parseJavaArchive(zr *zip.Reader, location, digest string, depth int, budget
 	licenseByDir := make(map[string]string)
 	var manifest []byte
 	var nested []*zip.File
+	classes := classRoots{}
 
 	for _, f := range zr.File {
 		name := f.Name
@@ -199,6 +201,9 @@ func parseJavaArchive(zr *zip.Reader, location, digest string, depth int, budget
 
 		case depth < maxArchiveDepth && isJavaArchive(name):
 			nested = append(nested, f)
+
+		default:
+			classes.add(name)
 		}
 	}
 
@@ -210,12 +215,24 @@ func parseJavaArchive(zr *zip.Reader, location, digest string, depth int, budget
 		pkgs = append(pkgs, newJARPackage(c, location, digest, licenseByDir[dir]))
 	}
 
-	// Fall back to MANIFEST.MF only when it yields a complete coordinate.
-	// A name guessed from the filename would have no groupId, producing a PURL
-	// that silently matches no advisory, so that path is deliberately omitted.
-	if len(pkgs) == 0 && manifest != nil {
-		if g, a, v := parseManifestMF(manifest); g != "" && a != "" && v != "" {
-			pkgs = append(pkgs, newJARPackage(mavenCoord{g, a, v}, location, digest, ""))
+	// Without it, the manifest can hold a complete coordinate, and the file name an
+	// artifact that advisories know. The manifest's title is often no artifactId
+	// ("Netty/Codec/HTTP"), so the name goes first unless advisories know the title.
+	if len(pkgs) == 0 {
+		attrs := parseManifest(manifest)
+		c := mavenCoord{attrs["Implementation-Vendor-Id"], attrs["Implementation-Title"], attrs["Implementation-Version"]}
+		complete := c.groupID != "" && c.artifactID != "" && c.version != ""
+		var found []mavenCoord
+		if !complete || !slices.Contains(mavenGroups()[c.artifactID], c.groupID) {
+			found = identifyJAR(location, attrs, classes)
+		}
+		for _, f := range found {
+			p := newJARPackage(f, location, digest, "")
+			p.IdentifiedBy = identifiedByFileName
+			pkgs = append(pkgs, p)
+		}
+		if len(found) == 0 && complete {
+			pkgs = append(pkgs, newJARPackage(c, location, digest, ""))
 		}
 	}
 
@@ -393,12 +410,13 @@ func parseEmbeddedPomLicense(data []byte) string {
 	return strings.Join(names, " OR ")
 }
 
-// parseManifestMF reads coordinates from META-INF/MANIFEST.MF.
+// parseManifest reads the main section of a META-INF/MANIFEST.MF. The ones after it, each behind
+// an empty line, are about a package or a file of the archive, not about the archive.
 //
 // Only Implementation-Vendor-Id is accepted as a groupId. OSGi headers such as
 // Bundle-SymbolicName look like a groupId but frequently disagree with the real
 // one, so they are ignored rather than guessed at.
-func parseManifestMF(data []byte) (groupID, artifactID, version string) {
+func parseManifest(data []byte) map[string]string {
 	attrs := make(map[string]string)
 	var key, val string
 
@@ -413,8 +431,7 @@ func parseManifestMF(data []byte) (groupID, artifactID, version string) {
 	for sc.Scan() {
 		line := strings.TrimRight(sc.Text(), "\r")
 		if line == "" {
-			flush()
-			continue
+			break
 		}
 		// Manifests wrap at 72 bytes; a leading space continues the previous value.
 		if strings.HasPrefix(line, " ") {
@@ -430,7 +447,7 @@ func parseManifestMF(data []byte) (groupID, artifactID, version string) {
 	}
 	flush()
 
-	return attrs["Implementation-Vendor-Id"], attrs["Implementation-Title"], attrs["Implementation-Version"]
+	return attrs
 }
 
 // readZipEntry reads one entry into memory. Entries declaring a size over limit

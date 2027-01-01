@@ -140,6 +140,9 @@ func GenerateCycloneDX(inv *inventory.Inventory, gen Generator) *cdx.BOM {
 		if p.Category != "" {
 			props = append(props, cdx.Property{Name: "heretix:category", Value: p.Category})
 		}
+		if p.IdentifiedBy != "" {
+			props = append(props, cdx.Property{Name: "heretix:identified-by", Value: p.IdentifiedBy})
+		}
 		// Comma-separated; written whenever known, even empty, since "none
 		// installed" and "not read" mean different things to a consumer.
 		if p.Features != nil {

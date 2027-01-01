@@ -66,6 +66,7 @@ func FromCycloneDX(bom *cdx.BOM) *inventory.Inventory {
 			SourcePackage: componentProperty(&c, "heretix:source-package"),
 			SourceVersion: componentProperty(&c, "heretix:source-version"),
 			Category:      componentProperty(&c, "heretix:category"),
+			IdentifiedBy:  componentProperty(&c, "heretix:identified-by"),
 		}
 		if c.Scope == cdx.ScopeExcluded {
 			p.Scope = "excluded"

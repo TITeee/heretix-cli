@@ -85,6 +85,9 @@ type Package struct {
 	// is registered for: "All users", or accounts ("DOMAIN\\user"). Empty for
 	// every other package.
 	InstalledFor []string `json:"installedFor,omitempty"`
+	// IdentifiedBy says how a package was told that carries no name and version of its own:
+	// "file-name" for a Java library. Empty when the package says what it is.
+	IdentifiedBy string `json:"identifiedBy,omitempty"`
 
 	// scopeRequired records, across a merge, that some copy came from a
 	// scopeDecidingSources source that placed it in production — so that
@@ -264,6 +267,10 @@ func mergePkg(a, b Package) Package {
 		a.Scope = ""
 	}
 	a.scopeRequired = required
+	// A copy that says what it is settles it.
+	if b.IdentifiedBy == "" {
+		a.IdentifiedBy = ""
+	}
 	// SourcePackage / Category: prefer non-empty
 	if a.SourcePackage == "" {
 		a.SourcePackage = b.SourcePackage
