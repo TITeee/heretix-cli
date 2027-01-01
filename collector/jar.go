@@ -7,12 +7,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log"
+	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/TITeee/heretix-cli/inventory"
@@ -34,14 +37,41 @@ const (
 	// maxArchiveDepth limits recursion into nested archives. Depth 2 covers the
 	// real-world layouts: war → WEB-INF/lib/*.jar and fat jar → BOOT-INF/lib/*.jar.
 	maxArchiveDepth = 2
-	// maxNestedArchiveSize caps the in-memory buffer used for one nested archive.
-	maxNestedArchiveSize = 64 << 20 // 64 MiB
+	// maxNestedInMemory is the largest nested archive read in memory. A larger one is unpacked to a
+	// temporary file: a library that brings native code for every platform easily is (rocksdbjni).
+	maxNestedInMemory = 64 << 20 // 64 MiB
 	// maxMetadataSize caps the read of a single metadata entry (pom.properties,
 	// pom.xml, MANIFEST.MF) — all of which are small in practice.
 	maxMetadataSize = 4 << 20 // 4 MiB
-	// maxArchiveEntries aborts traversal of archives with an implausible entry count.
-	maxArchiveEntries = 20000
 )
+
+// The limits below are for archives made to keep the collector busy or to fill the disk. They are
+// far above any real one, and reaching one is reported like a file that could not be read.
+// Variables for the tests.
+var (
+	// maxNestedArchiveSize caps one nested archive, so what the temporary directory must hold.
+	maxNestedArchiveSize int64 = 1 << 30 // 1 GiB
+	// maxNestedTotal caps all archives nested in one file, unpacked.
+	maxNestedTotal int64 = 4 << 30 // 4 GiB
+	// maxEntriesRead caps the entries read from one file, those of its nested archives included.
+	// Only metadata and nested archives are read: how many classes there are does not matter, and
+	// an application packed into one JAR easily has more than 20,000.
+	maxEntriesRead = 20000
+)
+
+// archiveBudget is what is left of the limits for one file on disk.
+type archiveBudget struct {
+	entries int
+	bytes   int64
+}
+
+var errTooManyEntries = errors.New("too many entries to read, so the rest was left out")
+
+// take counts one entry to be read, and is false when there were too many.
+func (b *archiveBudget) take() bool {
+	b.entries--
+	return b.entries >= 0
+}
 
 // JARCollector collects Java packages from built artifacts (JAR/WAR/EAR).
 // Unlike the Maven and Gradle collectors it does not need build files, so it
@@ -106,7 +136,12 @@ func parseJavaArchiveFile(archivePath string, verbose bool) ([]inventory.Package
 		return nil, err
 	}
 
-	return parseJavaArchive(zr, archivePath, digest, 0, verbose), nil
+	budget := &archiveBudget{entries: maxEntriesRead, bytes: maxNestedTotal}
+	pkgs := parseJavaArchive(zr, archivePath, digest, 0, budget, verbose)
+	if budget.entries < 0 {
+		noteUnread(verbose, "jar", archivePath, errTooManyEntries)
+	}
+	return pkgs, nil
 }
 
 // mavenCoord is a groupId/artifactId/version triple read from an archive.
@@ -122,7 +157,7 @@ type mavenCoord struct {
 // location is the display path of this archive. Nested archives are reported as
 // "<outer>!/<inner entry>", the convention SBOM tools commonly use.
 // digest is the SHA-256 of this archive's bytes.
-func parseJavaArchive(zr *zip.Reader, location, digest string, depth int, verbose bool) []inventory.Package {
+func parseJavaArchive(zr *zip.Reader, location, digest string, depth int, budget *archiveBudget, verbose bool) []inventory.Package {
 	// A shaded (uber) JAR embeds several META-INF/maven/{g}/{a}/ directories, so
 	// coordinates and licenses are keyed by their directory to keep them paired.
 	coordByDir := make(map[string]mavenCoord)
@@ -130,17 +165,13 @@ func parseJavaArchive(zr *zip.Reader, location, digest string, depth int, verbos
 	var manifest []byte
 	var nested []*zip.File
 
-	for i, f := range zr.File {
-		if i >= maxArchiveEntries {
-			if verbose {
-				log.Printf("[jar] %s: entry limit (%d) reached, truncating", location, maxArchiveEntries)
-			}
-			break
-		}
-
+	for _, f := range zr.File {
 		name := f.Name
 		switch {
 		case strings.HasPrefix(name, "META-INF/maven/") && strings.HasSuffix(name, "/pom.properties"):
+			if !budget.take() {
+				continue
+			}
 			data, err := readZipEntry(f, maxMetadataSize)
 			if err != nil {
 				continue
@@ -150,6 +181,9 @@ func parseJavaArchive(zr *zip.Reader, location, digest string, depth int, verbos
 			}
 
 		case strings.HasPrefix(name, "META-INF/maven/") && strings.HasSuffix(name, "/pom.xml"):
+			if !budget.take() {
+				continue
+			}
 			data, err := readZipEntry(f, maxMetadataSize)
 			if err != nil {
 				continue
@@ -159,7 +193,9 @@ func parseJavaArchive(zr *zip.Reader, location, digest string, depth int, verbos
 			}
 
 		case name == "META-INF/MANIFEST.MF":
-			manifest, _ = readZipEntry(f, maxMetadataSize)
+			if budget.take() {
+				manifest, _ = readZipEntry(f, maxMetadataSize)
+			}
 
 		case depth < maxArchiveDepth && isJavaArchive(name):
 			nested = append(nested, f)
@@ -184,18 +220,15 @@ func parseJavaArchive(zr *zip.Reader, location, digest string, depth int, verbos
 	}
 
 	for _, f := range nested {
-		data, err := readZipEntry(f, maxNestedArchiveSize)
+		if !budget.take() {
+			break
+		}
+		where := location + "!/" + f.Name
+		nestedPkgs, err := parseNestedArchive(f, where, depth+1, budget, verbose)
 		if err != nil {
-			noteUnread(verbose, "jar", location+"!/"+f.Name, err)
+			noteUnread(verbose, "jar", where, err)
 			continue
 		}
-		nr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-		if err != nil {
-			noteUnread(verbose, "jar", location+"!/"+f.Name, err)
-			continue
-		}
-		sum := sha256.Sum256(data)
-		nestedPkgs := parseJavaArchive(nr, location+"!/"+f.Name, hex.EncodeToString(sum[:]), depth+1, verbose)
 		pkgs = append(pkgs, nestedPkgs...)
 	}
 
@@ -203,6 +236,96 @@ func parseJavaArchive(zr *zip.Reader, location, digest string, depth int, verbos
 		log.Printf("[jar] %s: extracted %d packages", location, len(pkgs))
 	}
 	return pkgs
+}
+
+// parseNestedArchive extracts the packages of an archive inside another.
+func parseNestedArchive(f *zip.File, location string, depth int, budget *archiveBudget, verbose bool) ([]inventory.Package, error) {
+	nested, size, digest, err := openNested(f, budget)
+	if err != nil {
+		return nil, err
+	}
+	defer nested.Close()
+	zr, err := zip.NewReader(nested, size)
+	if err != nil {
+		return nil, err
+	}
+	return parseJavaArchive(zr, location, digest, depth, budget, verbose), nil
+}
+
+// openNested unpacks a nested archive, which a zip reader needs to jump about in: to memory, or to
+// a temporary file when it is large. The file is gone once it is closed. digest is its SHA-256.
+func openNested(f *zip.File, budget *archiveBudget) (r nestedArchive, size int64, digest string, err error) {
+	limit := min(maxNestedArchiveSize, budget.bytes)
+	if f.UncompressedSize64 > uint64(limit) {
+		return nil, 0, "", fmt.Errorf("too large (%d bytes)", f.UncompressedSize64)
+	}
+	rc, err := f.Open()
+	if err != nil {
+		return nil, 0, "", err
+	}
+	defer rc.Close()
+
+	// The size an entry states is only a claim: no more than that is ever written.
+	stated := int64(f.UncompressedSize64)
+	h := sha256.New()
+	in := io.TeeReader(io.LimitReader(rc, stated+1), h)
+	if stated <= maxNestedInMemory {
+		data, err := io.ReadAll(in)
+		size = int64(len(data))
+		r = memoryArchive{bytes.NewReader(data)}
+		budget.bytes -= size
+		if err != nil {
+			return nil, 0, "", err
+		}
+	} else {
+		tmp, err := newTempArchive()
+		if err != nil {
+			return nil, 0, "", err
+		}
+		size, err = io.Copy(tmp, in)
+		budget.bytes -= size
+		if err != nil {
+			tmp.Close()
+			return nil, 0, "", err
+		}
+		r = tmp
+	}
+	if size > stated {
+		r.Close()
+		return nil, 0, "", errors.New("larger than the archive says")
+	}
+	return r, size, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+type nestedArchive interface {
+	io.ReaderAt
+	io.Closer
+}
+
+type memoryArchive struct{ *bytes.Reader }
+
+func (memoryArchive) Close() error { return nil }
+
+// tempArchive is a temporary file that is deleted when it is closed.
+type tempArchive struct{ *os.File }
+
+func newTempArchive() (tempArchive, error) {
+	f, err := os.CreateTemp("", "heretix-jar-*")
+	if err != nil {
+		return tempArchive{}, err
+	}
+	// Elsewhere than on Windows the name can go at once, so nothing is left behind however the run
+	// ends. On Windows this fails while the file is open, and Close deletes it.
+	os.Remove(f.Name())
+	return tempArchive{f}, nil
+}
+
+func (t tempArchive) Close() error {
+	err := t.File.Close()
+	if runtime.GOOS == "windows" {
+		os.Remove(t.Name())
+	}
+	return err
 }
 
 // newJARPackage builds an inventory entry for one set of Maven coordinates.
