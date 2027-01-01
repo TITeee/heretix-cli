@@ -67,9 +67,7 @@ func (c *WordPressCollector) Collect(scanPath string, verbose bool, isContainer 
 		root := filepath.Dir(path)
 		site, err := collectWordPressSite(root)
 		if err != nil {
-			if verbose {
-				log.Printf("[wordpress] %s: %v", root, err)
-			}
+			noteUnread(verbose, "wordpress", root, err)
 			return fs.SkipDir
 		}
 		if verbose {

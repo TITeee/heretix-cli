@@ -17,35 +17,37 @@ import (
 )
 
 var ecosystemToPURLType = map[string]string{
-	"rpm":                "rpm",
-	"dpkg":               "deb",
-	"apk-db":             "apk",
-	"requirements.txt":   "pypi",
-	"Pipfile.lock":       "pypi",
-	"poetry.lock":        "pypi",
-	"uv.lock":            "pypi",
-	"pip":                "pypi",
-	"dist-info":          "pypi",
-	"package-lock.json":  "npm",
-	"yarn.lock":          "npm",
-	"pnpm-lock.yaml":     "npm",
-	"npm-global":         "npm",
-	"pnpm-global":        "npm",
-	"pnpm-virtual-store": "npm",
-	"node_modules":       "npm",
-	"go.mod":             "golang",
-	"gobinary":           "golang",
-	"composer.lock":      "composer",
-	"Cargo.lock":         "cargo",
-	"Gemfile.lock":       "gem",
-	"deps.json":          "nuget",
-	"packages.lock.json": "nuget",
-	"wordpress":          "wordpress",
-	"pom.xml":            "maven",
-	"build.gradle":       "maven",
-	"build.gradle.kts":   "maven",
-	"gradle.lockfile":    "maven",
-	"jar":                "maven",
+	"rpm":                 "rpm",
+	"dpkg":                "deb",
+	"apk-db":              "apk",
+	"requirements.txt":    "pypi",
+	"Pipfile.lock":        "pypi",
+	"poetry.lock":         "pypi",
+	"uv.lock":             "pypi",
+	"pdm.lock":            "pypi",
+	"pip":                 "pypi",
+	"dist-info":           "pypi",
+	"package-lock.json":   "npm",
+	"npm-shrinkwrap.json": "npm",
+	"yarn.lock":           "npm",
+	"pnpm-lock.yaml":      "npm",
+	"npm-global":          "npm",
+	"pnpm-global":         "npm",
+	"pnpm-virtual-store":  "npm",
+	"node_modules":        "npm",
+	"go.mod":              "golang",
+	"gobinary":            "golang",
+	"composer.lock":       "composer",
+	"Cargo.lock":          "cargo",
+	"Gemfile.lock":        "gem",
+	"deps.json":           "nuget",
+	"packages.lock.json":  "nuget",
+	"wordpress":           "wordpress",
+	"pom.xml":             "maven",
+	"build.gradle":        "maven",
+	"build.gradle.kts":    "maven",
+	"gradle.lockfile":     "maven",
+	"jar":                 "maven",
 }
 
 // GenerateCycloneDX converts an Inventory to a CycloneDX BOM.
@@ -328,17 +330,19 @@ func componentType(p inventory.Package) cdx.ComponentType {
 // when they read a package database and say so per package (DepsResolved),
 // while an SBOM built from a package list by a contrib converter has none.
 var dependencyGraphSources = map[string]bool{
-	"package-lock.json":  true,
-	"pnpm-lock.yaml":     true,
-	"uv.lock":            true,
-	"poetry.lock":        true,
-	"go.mod":             true,
-	"dist-info":          true,
-	"composer.lock":      true,
-	"Cargo.lock":         true,
-	"Gemfile.lock":       true,
-	"deps.json":          true,
-	"packages.lock.json": true,
+	"package-lock.json":   true,
+	"npm-shrinkwrap.json": true,
+	"pnpm-lock.yaml":      true,
+	"uv.lock":             true,
+	"pdm.lock":            true,
+	"poetry.lock":         true,
+	"go.mod":              true,
+	"dist-info":           true,
+	"composer.lock":       true,
+	"Cargo.lock":          true,
+	"Gemfile.lock":        true,
+	"deps.json":           true,
+	"packages.lock.json":  true,
 }
 
 // uniqueByPURL collapses packages that resolve to the same PURL into a single
@@ -409,7 +413,7 @@ func PackagePURL(p inventory.Package, osID string) string {
 			purl += "?" + strings.Join(qualifiers, "&")
 		}
 		return purl
-	case "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "npm-global", "pnpm-global", "pnpm-virtual-store", "node_modules":
+	case "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "npm-global", "pnpm-global", "pnpm-virtual-store", "node_modules":
 		return npmPURL(p.Name, p.Version)
 	case "windows-registry", "windows-files":
 		// PURL has no type for Windows itself, nor for the .NET Framework that

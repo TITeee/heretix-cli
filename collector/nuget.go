@@ -65,9 +65,7 @@ func (c *NuGetCollector) Collect(scanPath string, verbose bool, isContainer bool
 			return nil
 		}
 		if perr != nil {
-			if verbose {
-				log.Printf("[nuget] %s: %v", path, perr)
-			}
+			noteUnread(verbose, "nuget", path, perr)
 			return nil
 		}
 		if verbose {
@@ -213,7 +211,7 @@ func parseNuGetLock(path string) ([]inventory.Package, error) {
 		return nil, err
 	}
 	if f.Dependencies == nil {
-		return nil, fmt.Errorf("no dependencies section")
+		return nil, nil // no lock file of NuGet's, which writes the section even when it is empty
 	}
 
 	var pkgs []inventory.Package

@@ -51,9 +51,7 @@ func (c *PyPICollector) Collect(scanPath string, verbose bool, isContainer bool)
 		case "requirements.txt":
 			p, err := parseRequirementsTxt(path, verbose)
 			if err != nil {
-				if verbose {
-					log.Printf("[pypi] error parsing %s: %v", path, err)
-				}
+				noteUnread(verbose, "pypi", path, err)
 				return nil
 			}
 			pkgs = append(pkgs, p...)
@@ -62,9 +60,7 @@ func (c *PyPICollector) Collect(scanPath string, verbose bool, isContainer bool)
 		case "Pipfile.lock":
 			p, err := parsePipfileLock(path, verbose)
 			if err != nil {
-				if verbose {
-					log.Printf("[pypi] error parsing %s: %v", path, err)
-				}
+				noteUnread(verbose, "pypi", path, err)
 				return nil
 			}
 			pkgs = append(pkgs, p...)
@@ -73,9 +69,16 @@ func (c *PyPICollector) Collect(scanPath string, verbose bool, isContainer bool)
 		case "poetry.lock":
 			p, err := parsePoetryLock(path, verbose)
 			if err != nil {
-				if verbose {
-					log.Printf("[pypi] error parsing %s: %v", path, err)
-				}
+				noteUnread(verbose, "pypi", path, err)
+				return nil
+			}
+			pkgs = append(pkgs, p...)
+			found = true
+
+		case "pdm.lock":
+			p, err := parsePDMLock(path, verbose)
+			if err != nil {
+				noteUnread(verbose, "pypi", path, err)
 				return nil
 			}
 			pkgs = append(pkgs, p...)
@@ -84,9 +87,7 @@ func (c *PyPICollector) Collect(scanPath string, verbose bool, isContainer bool)
 		case "uv.lock":
 			p, err := parseUVLock(path, verbose)
 			if err != nil {
-				if verbose {
-					log.Printf("[pypi] error parsing %s: %v", path, err)
-				}
+				noteUnread(verbose, "pypi", path, err)
 				return nil
 			}
 			pkgs = append(pkgs, p...)

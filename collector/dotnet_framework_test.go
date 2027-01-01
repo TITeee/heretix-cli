@@ -50,9 +50,9 @@ func TestDotNetFrameworkPackages(t *testing.T) {
 		Has35:     true, Dir35: `C:\Windows\Microsoft.NET\Framework64\v2.0.50727`,
 		Versions35: []fileVersion{{2, 0, 50727, 9192}},
 	}
-	pkgs, warnings := dotNetFrameworkPackages("2025", in)
-	if len(warnings) != 0 {
-		t.Errorf("warnings = %v", warnings)
+	pkgs, unread, warnings := dotNetFrameworkPackages("2025", in)
+	if len(unread)+len(warnings) != 0 {
+		t.Errorf("unread = %v, warnings = %v", unread, warnings)
 	}
 	got := map[string]string{}
 	for _, p := range pkgs {
@@ -77,13 +77,13 @@ func TestDotNetFrameworkPackages(t *testing.T) {
 
 func TestDotNetFrameworkPackagesLeftOut(t *testing.T) {
 	// 4.6.1 is not imported; 3.5 registered but its directory unreadable.
-	pkgs, warnings := dotNetFrameworkPackages("2016", dotNetFrameworkInstall{
+	pkgs, unread, warnings := dotNetFrameworkPackages("2016", dotNetFrameworkInstall{
 		Has4: true, Release4: 394271, Has35: true, Dir35: `C:\Windows\Microsoft.NET\Framework64\v2.0.50727`,
 	})
 	if len(pkgs) != 0 {
 		t.Errorf("packages = %v, want none", pkgs)
 	}
-	if len(warnings) != 2 || !strings.Contains(warnings[0], "3.5 on Windows Server 2016: no file version") || !strings.Contains(warnings[1], "older than 4.6.2") {
-		t.Errorf("warnings = %q", warnings)
+	if len(unread) != 1 || !strings.Contains(unread[0], "3.5 on Windows Server 2016: no file version") || len(warnings) != 1 || !strings.Contains(warnings[0], "older than 4.6.2") {
+		t.Errorf("unread = %q, warnings = %q", unread, warnings)
 	}
 }

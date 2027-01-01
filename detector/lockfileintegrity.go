@@ -46,7 +46,7 @@ func (d *LockFileIntegrityDetector) Detect(scanPath string, verbose bool, progre
 		}
 		progress.Add(1)
 		switch entry.Name() {
-		case "package-lock.json":
+		case "package-lock.json", "npm-shrinkwrap.json":
 			found, _ := checkNpmLockIntegrity(path)
 			findings = append(findings, found...)
 		case "go.sum":
@@ -144,7 +144,7 @@ func checkNpmLockIntegrity(path string) ([]Finding, error) {
 					File:      path,
 					Package:   dep,
 					Ecosystem: "npm",
-					Detail:    dep + ": declared in package.json but absent from package-lock.json — run `npm install` to sync",
+					Detail:    dep + ": declared in package.json but absent from " + filepath.Base(path) + " — run `npm install` to sync",
 				})
 			}
 		}
@@ -170,7 +170,7 @@ func checkNpmLockIntegrity(path string) ([]Finding, error) {
 					File:      path,
 					Package:   dep,
 					Ecosystem: "npm",
-					Detail:    dep + ": declared in package.json but absent from package-lock.json — run `npm install` to sync",
+					Detail:    dep + ": declared in package.json but absent from " + filepath.Base(path) + " — run `npm install` to sync",
 				})
 			}
 		}

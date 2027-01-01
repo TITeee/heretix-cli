@@ -42,7 +42,7 @@ Well-known public scopes (`@types`, `@prisma`, `@fastify`, `@nestjs`, `@aws-sdk`
 | Check | Ecosystem | Severity |
 |---|---|---|
 | Scoped package with no registry mapping, where `.npmrc` declares a private registry | npm | HIGH |
-| `package-lock.json` / `yarn.lock` / `pnpm-lock.yaml`: private scoped package resolved from public registry | npm | HIGH |
+| `package-lock.json` / `npm-shrinkwrap.json` / `yarn.lock` / `pnpm-lock.yaml`: private scoped package resolved from public registry | npm | HIGH |
 | Completely unpinned version (`*`, `latest`, `next`, or missing) | npm | MEDIUM |
 | `--extra-index-url` in `requirements.txt` or `pip.conf` (pip picks highest version across all indexes) | PyPI | HIGH |
 | Non-exact version specifiers (`>=`, `~=`) — **only when an extra index is configured** | PyPI | MEDIUM |
@@ -142,8 +142,8 @@ Validates lockfiles for weak or missing integrity hashes, and detects drift betw
 
 | Check | File | Severity |
 |---|---|---|
-| Direct dependency uses SHA-1 integrity (cryptographically broken — collision attacks possible) | `package-lock.json` | HIGH |
-| Dependency declared in `package.json` but absent from `package-lock.json` | `package-lock.json` | MEDIUM |
+| Direct dependency uses SHA-1 integrity (cryptographically broken — collision attacks possible) | `package-lock.json`, `npm-shrinkwrap.json` | HIGH |
+| Dependency declared in `package.json` but absent from the lock file | `package-lock.json`, `npm-shrinkwrap.json` | MEDIUM |
 | Module required in `go.mod` has no entry in `go.sum` (never fetched/verified) | `go.sum` | MEDIUM |
 | Package in `Pipfile.lock` has no hash entries (integrity cannot be verified at install) | `Pipfile.lock` | MEDIUM |
 

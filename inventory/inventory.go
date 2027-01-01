@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"fmt"
 	"sort"
 	"time"
 )
@@ -99,16 +100,17 @@ type Package struct {
 // v5/v6) still count: their packages read as required, which can only keep a
 // package checked, never hide one.
 var scopeDecidingSources = map[string]bool{
-	"package-lock.json": true,
-	"pnpm-lock.yaml":    true,
-	"Pipfile.lock":      true,
-	"composer.lock":     true,
-	"Cargo.lock":        true,
-	"Gemfile.lock":      true,
-	"deps.json":         true, // only what the application runs with
-	"gradle.lockfile":   true,
-	"pom.xml":           true, // test scope is dropped at collection, so what remains is required
-	"build.gradle":      true, // likewise for test-only configurations
+	"package-lock.json":   true,
+	"npm-shrinkwrap.json": true,
+	"pnpm-lock.yaml":      true,
+	"Pipfile.lock":        true,
+	"composer.lock":       true,
+	"Cargo.lock":          true,
+	"Gemfile.lock":        true,
+	"deps.json":           true, // only what the application runs with
+	"gradle.lockfile":     true,
+	"pom.xml":             true, // test scope is dropped at collection, so what remains is required
+	"build.gradle":        true, // likewise for test-only configurations
 }
 
 // scopeRequired reports whether p is known to be a production dependency.
@@ -155,6 +157,9 @@ type Inventory struct {
 	// FailedCollectors are the sources that could not be read ("rpm"): their
 	// packages are missing from Packages.
 	FailedCollectors []string `json:"-"`
+	// UnreadFiles are files that are there but could not be read, a damaged lock file for one:
+	// what they list is missing from Packages.
+	UnreadFiles []UnreadFile `json:"-"`
 	// Schedule says that the host is set up to report by itself every night (heretix-cli
 	// schedule), so heretix-management can tell when it stops; nil when it is not.
 	Schedule *Schedule `json:"-"`
@@ -323,4 +328,32 @@ func mergeDirectPtr(a, b *bool) *bool {
 		return b // b is true, a is false → true wins
 	}
 	return a
+}
+
+// UnreadFile is a file, or a Windows product, that a collector found and could not read.
+type UnreadFile struct {
+	Source string // the collector ("npm")
+	Path   string
+	Reason string
+}
+
+// CountUnread says how many there are: "1 file", "3 files".
+func CountUnread(files []UnreadFile) string {
+	products := 0
+	for _, f := range files {
+		if f.Source == "windows" {
+			products++
+		}
+	}
+	what := "file"
+	switch {
+	case products == len(files):
+		what = "Microsoft product"
+	case products > 0:
+		return fmt.Sprintf("%d files and Microsoft products", len(files))
+	}
+	if len(files) != 1 {
+		what += "s"
+	}
+	return fmt.Sprintf("%d %s", len(files), what)
 }

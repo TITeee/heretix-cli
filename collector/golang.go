@@ -49,9 +49,7 @@ func (c *GoCollector) Collect(scanPath string, verbose bool, isContainer bool) (
 		p, byGo, err := goModulePackages(path, verbose, mayRunBuildTools(isContainer))
 		resolved = resolved && byGo
 		if err != nil {
-			if verbose {
-				log.Printf("[go] error collecting %s: %v", path, err)
-			}
+			noteUnread(verbose, "go", path, err)
 			return nil
 		}
 		pkgs = append(pkgs, p...)

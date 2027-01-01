@@ -69,9 +69,7 @@ func (c *JARCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 
 		found, err := parseJavaArchiveFile(p, verbose)
 		if err != nil {
-			if verbose {
-				log.Printf("[jar] error parsing %s: %v", p, err)
-			}
+			noteUnread(verbose, "jar", p, err)
 			return nil
 		}
 		pkgs = append(pkgs, found...)
@@ -188,16 +186,12 @@ func parseJavaArchive(zr *zip.Reader, location, digest string, depth int, verbos
 	for _, f := range nested {
 		data, err := readZipEntry(f, maxNestedArchiveSize)
 		if err != nil {
-			if verbose {
-				log.Printf("[jar] %s: skipping nested %s: %v", location, f.Name, err)
-			}
+			noteUnread(verbose, "jar", location+"!/"+f.Name, err)
 			continue
 		}
 		nr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 		if err != nil {
-			if verbose {
-				log.Printf("[jar] %s: nested %s is not a valid archive: %v", location, f.Name, err)
-			}
+			noteUnread(verbose, "jar", location+"!/"+f.Name, err)
 			continue
 		}
 		sum := sha256.Sum256(data)

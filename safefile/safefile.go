@@ -82,7 +82,14 @@ func ReadFile(path string) ([]byte, error) {
 		note(path, fmt.Sprintf("larger than %d MiB", maxSize>>20))
 		return nil, &fs.PathError{Op: "read", Path: path, Err: errTooLarge}
 	}
-	return buf.Bytes(), nil
+	// Some Windows tools put a byte order mark first, which a JSON parser refuses.
+	return bytes.TrimPrefix(buf.Bytes(), []byte("\xef\xbb\xbf")), nil
+}
+
+// Told reports whether err is one SkippedWarning tells about: a file that was refused (not a
+// regular file, too large) or that there is no permission to read.
+func Told(err error) bool {
+	return errors.Is(err, errNotRegular) || errors.Is(err, errTooLarge) || errors.Is(err, fs.ErrPermission)
 }
 
 func checkRegular(path string, info fs.FileInfo) error {

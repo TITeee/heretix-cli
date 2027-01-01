@@ -27,10 +27,10 @@ var sqlServerBuild = regexp.MustCompile(`^\d+\.\d+\.\d+\.\d+$`)
 // sqlServerPackages builds a package for each SQL Server instance. warnings
 // explain an instance that is left out, so a scan does not look as if it had
 // checked it.
-func sqlServerPackages(instances []sqlServerInstance) (pkgs []inventory.Package, warnings []string) {
+func sqlServerPackages(instances []sqlServerInstance) (pkgs []inventory.Package, unread []string) {
 	for _, in := range instances {
 		if !sqlServerBuild.MatchString(in.PatchLevel) {
-			warnings = append(warnings, fmt.Sprintf(
+			unread = append(unread, fmt.Sprintf(
 				"Microsoft SQL Server instance %s: its build could not be read (PatchLevel %q), so it is not checked", in.Name, in.PatchLevel))
 			continue
 		}
@@ -43,5 +43,5 @@ func sqlServerPackages(instances []sqlServerInstance) (pkgs []inventory.Package,
 			Supplier:  "Microsoft Corporation",
 		})
 	}
-	return pkgs, warnings
+	return pkgs, unread
 }

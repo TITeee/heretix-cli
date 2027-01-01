@@ -166,6 +166,7 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 	}
 	collectors = append(collectors, &PyPICollector{}, &NPMCollector{}, &GoCollector{}, &GoBinaryCollector{}, &ComposerCollector{}, &CargoCollector{}, &BundlerCollector{}, &NuGetCollector{}, &WordPressCollector{}, &RuntimesCollector{}, &MavenCollector{}, &GradleCollector{}, &JARCollector{})
 
+	takeUnread("") // what an earlier run left
 	hostname, _ := os.Hostname()
 	osInfo := detectOSInfo(scanPath)
 	inv := inventory.New(hostname, osInfo)
@@ -230,6 +231,14 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 		root = scanPath
 	}
 	if w := safefile.SkippedWarning(root); w != "" {
+		log.Print(w)
+	}
+	var unsupported []string
+	inv.UnreadFiles, unsupported = takeUnread(root)
+	if w := unreadWarning(inv.UnreadFiles); w != "" {
+		log.Print(w)
+	}
+	if w := unsupportedWarning(unsupported); w != "" {
 		log.Print(w)
 	}
 

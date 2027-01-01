@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"regexp"
@@ -121,12 +122,17 @@ func (h windowsHost) osPackage(p inventory.Package, verbose bool) inventory.Pack
 func (h windowsHost) dotNetPackages(release string, verbose bool) []inventory.Package {
 	dn, err := h.dotNet()
 	if err != nil {
-		if verbose {
-			log.Printf("[windows] .NET Framework not read: %v", err)
+		if !errors.Is(err, errNoDotNet) {
+			noteUnread(verbose, "windows", ".NET Framework", err)
+		} else if verbose {
+			log.Printf("[windows] %v", err)
 		}
 		return nil
 	}
-	pkgs, warnings := dotNetFrameworkPackages(release, dn)
+	pkgs, unread, warnings := dotNetFrameworkPackages(release, dn)
+	for _, w := range unread {
+		noteUnread(verbose, "windows", ".NET Framework", errors.New(w))
+	}
 	for _, w := range warnings {
 		log.Printf("Warning: %s", w)
 	}
@@ -143,12 +149,12 @@ func (h windowsHost) dotNetPackages(release string, verbose bool) []inventory.Pa
 func (h windowsHost) serverProducts(verbose bool) []inventory.Package {
 	var pkgs []inventory.Package
 	if ex, err := h.exchange(); err != nil {
-		if verbose {
-			log.Printf("[windows] Exchange Server not read: %v", err)
-		}
+		noteUnread(verbose, "windows", "Exchange Server", err)
 	} else {
 		more, warning := exchangePackage(ex)
-		if warning != "" {
+		if ex.Installed && !ex.HasVersion {
+			noteUnread(verbose, "windows", "Exchange Server", errors.New(warning))
+		} else if warning != "" {
 			log.Printf("Warning: %s", warning)
 		}
 		if verbose {
@@ -159,13 +165,11 @@ func (h windowsHost) serverProducts(verbose bool) []inventory.Package {
 		pkgs = append(pkgs, more...)
 	}
 	if instances, err := h.sqlServer(); err != nil {
-		if verbose {
-			log.Printf("[windows] SQL Server not read: %v", err)
-		}
+		noteUnread(verbose, "windows", "SQL Server", err)
 	} else {
-		more, warnings := sqlServerPackages(instances)
-		for _, w := range warnings {
-			log.Printf("Warning: %s", w)
+		more, unread := sqlServerPackages(instances)
+		for _, w := range unread {
+			noteUnread(verbose, "windows", "SQL Server", errors.New(w))
 		}
 		if verbose {
 			for _, d := range more {

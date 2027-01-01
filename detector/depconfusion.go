@@ -115,7 +115,7 @@ func (d *DepConfusionDetector) Detect(scanPath string, verbose bool, progress *a
 			findings = append(findings, checkPackageJSON(path, sc)...)
 		case ".npmrc":
 			// .npmrc is read together with package.json; handled there
-		case "package-lock.json":
+		case "package-lock.json", "npm-shrinkwrap.json":
 			findings = append(findings, checkPackageLock(path, sc)...)
 		case "yarn.lock":
 			findings = append(findings, checkYarnLock(path, sc)...)

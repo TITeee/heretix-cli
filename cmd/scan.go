@@ -173,6 +173,10 @@ func runScan(cmd *cobra.Command, args []string) error {
 	if failed := failedCollectors(inv); failed != "" {
 		fmt.Fprintf(stderr, "Warning: the results are incomplete. Reading %s failed (see above); any findings in those packages are missing, so the exit code is 2.\n", failed)
 	}
+	if len(inv.UnreadFiles) > 0 {
+		fmt.Fprintf(stderr, "Warning: the results are incomplete. %s could not be read (see above), and any findings in what is listed there are missing, so the exit code is 2. "+
+			"If that is no loss, leave it out on purpose, with a narrower --scan-path or with --skip %s.\n", inventory.CountUnread(inv.UnreadFiles), unreadSources(inv))
+	}
 	if localErr != nil {
 		fmt.Fprintln(stderr, termsafe.Text(localChecksWarning(localErr)))
 	}
@@ -209,7 +213,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 	// build could fail over a kernel-header CVE that --runtime-only was asked
 	// to ignore.
 	code := checkExitCode(result, report.HasFindings(inv, result, reportOpts), len(localFindings) > 0)
-	if len(inv.FailedCollectors) > 0 || localErr != nil {
+	if len(inv.FailedCollectors) > 0 || len(inv.UnreadFiles) > 0 || localErr != nil {
 		code = 2
 	}
 	if code != 0 {
@@ -274,6 +278,7 @@ func collectFromImages(ctx context.Context, intr *interruptHandler, skip []strin
 			combinedInv = inv
 		} else {
 			combinedInv.FailedCollectors = append(combinedInv.FailedCollectors, inv.FailedCollectors...)
+			combinedInv.UnreadFiles = append(combinedInv.UnreadFiles, inv.UnreadFiles...)
 		}
 		allPkgs = append(allPkgs, inv.Packages...)
 	}

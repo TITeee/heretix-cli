@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,7 +26,7 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 	var pkgs []inventory.Package
 	found := false
 	locks := npmLocks{}
-	var nodeModules []string
+	var nodeModules, bunLocks []string
 
 	err := filepath.WalkDir(scanPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -46,12 +47,13 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 		}
 
 		switch d.Name() {
-		case "package-lock.json":
+		case "package-lock.json", "npm-shrinkwrap.json":
+			if d.Name() == "package-lock.json" && besideShrinkwrap(path) {
+				return nil
+			}
 			p, err := parsePackageLock(path, verbose)
 			if err != nil {
-				if verbose {
-					log.Printf("[npm] error parsing %s: %v", path, err)
-				}
+				noteUnread(verbose, "npm", path, err)
 				return nil
 			}
 			pkgs = append(pkgs, p...)
@@ -61,9 +63,7 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 		case "yarn.lock":
 			p, err := parseYarnLock(path, verbose)
 			if err != nil {
-				if verbose {
-					log.Printf("[npm] error parsing %s: %v", path, err)
-				}
+				noteUnread(verbose, "npm", path, err)
 				return nil
 			}
 			pkgs = append(pkgs, p...)
@@ -73,14 +73,15 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 		case "pnpm-lock.yaml":
 			p, err := parsePnpmLock(path, verbose)
 			if err != nil {
-				if verbose {
-					log.Printf("[npm] error parsing %s: %v", path, err)
-				}
+				noteUnread(verbose, "npm", path, err)
 				return nil
 			}
 			pkgs = append(pkgs, p...)
 			locks.add(filepath.Dir(path), p)
 			found = true
+
+		case "bun.lock", "bun.lockb":
+			bunLocks = append(bunLocks, path)
 		}
 		return nil
 	})
@@ -97,6 +98,7 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 	}
 
 	installed := collectInstalledNPM(nodeModules, locks, scanPath, verbose)
+	noteBunLocks(bunLocks, nodeModules, locks)
 	pkgs = append(pkgs, installed...)
 
 	// Fallback to global package managers. Skipped for container image scans
@@ -135,7 +137,29 @@ func (c *NPMCollector) Collect(scanPath string, verbose bool, isContainer bool) 
 	return pkgs, nil
 }
 
-// parsePackageLock parses a package-lock.json (v2/v3 format with "packages" key).
+// besideShrinkwrap reports whether an npm-shrinkwrap.json is next to a package-lock.json: npm then
+// goes by that one and ignores the other.
+func besideShrinkwrap(lock string) bool {
+	info, err := os.Stat(filepath.Join(filepath.Dir(lock), "npm-shrinkwrap.json"))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// noteBunLocks says which projects have only Bun's lock file, which is not read: neither a lock
+// file that is, nor the packages installed in a node_modules.
+func noteBunLocks(bunLocks, nodeModules []string, locks npmLocks) {
+	told := map[string]bool{}
+	for _, path := range bunLocks {
+		dir := filepath.Dir(path)
+		if told[dir] || locks[dir] != nil || slices.Contains(nodeModules, filepath.Join(dir, "node_modules")) {
+			continue
+		}
+		told[dir] = true // bun.lock and the older bun.lockb side by side
+		noteUnsupported(path)
+	}
+}
+
+// parsePackageLock parses a package-lock.json or npm-shrinkwrap.json, which is the same but for its
+// name (v2/v3 format with "packages" key).
 // It uses a two-pass approach to resolve dependency names to PURLs:
 //
 //	Pass 1 – build a name→version map from all packages entries.
@@ -151,7 +175,7 @@ func parsePackageLock(path string, verbose bool) ([]inventory.Package, error) {
 		Dependencies map[string]packageLockDep   `json:"dependencies"`
 	}
 	if err := json.Unmarshal(data, &lockfile); err != nil {
-		return nil, fmt.Errorf("parse package-lock.json: %w", err)
+		return nil, fmt.Errorf("parse %s: %w", filepath.Base(path), err)
 	}
 
 	var pkgs []inventory.Package
@@ -212,7 +236,7 @@ func parsePackageLock(path string, verbose bool) ([]inventory.Package, error) {
 				Version:    entry.Version,
 				RawVersion: entry.Version,
 				Ecosystem:  "npm",
-				Source:     "package-lock.json",
+				Source:     filepath.Base(path), // or npm-shrinkwrap.json
 				Location:   path,
 				Direct:     inventory.BoolPtr(isDirect),
 				Deps:       deps,
@@ -294,7 +318,7 @@ func flattenDeps(prefix string, deps map[string]packageLockDep, location string)
 				Version:    version,
 				RawVersion: version,
 				Ecosystem:  "npm",
-				Source:     "package-lock.json",
+				Source:     filepath.Base(location),
 				Location:   location,
 			})
 		}

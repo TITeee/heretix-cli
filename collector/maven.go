@@ -42,9 +42,7 @@ func (c *MavenCollector) Collect(scanPath string, verbose bool, isContainer bool
 			unresolved++
 		}
 		if err != nil {
-			if verbose {
-				log.Printf("[maven] error parsing %s: %v", path, err)
-			}
+			noteUnread(verbose, "maven", path, err)
 			return nil
 		}
 		pkgs = append(pkgs, p...)
@@ -293,7 +291,7 @@ func parsePomXml(pomPath string, verbose bool) ([]inventory.Package, error) {
 	}
 
 	var pom POM
-	if err := xml.Unmarshal(data, &pom); err != nil {
+	if err := unmarshalXML(data, &pom); err != nil {
 		return nil, fmt.Errorf("parse pom.xml: %w", err)
 	}
 
@@ -362,7 +360,7 @@ func parsePomXmlLicenses(pomPath string, verbose bool) map[string]string {
 	}
 
 	var pom POM
-	if err := xml.Unmarshal(data, &pom); err != nil {
+	if err := unmarshalXML(data, &pom); err != nil {
 		return nil
 	}
 

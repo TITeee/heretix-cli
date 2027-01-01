@@ -37,9 +37,7 @@ func (c *CargoCollector) Collect(scanPath string, verbose bool, isContainer bool
 
 		p, err := parseCargoLock(path, verbose)
 		if err != nil {
-			if verbose {
-				log.Printf("[cargo] error parsing %s: %v", path, err)
-			}
+			noteUnread(verbose, "cargo", path, err)
 			return nil
 		}
 		pkgs = append(pkgs, p...)

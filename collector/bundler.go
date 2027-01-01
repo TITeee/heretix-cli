@@ -39,9 +39,7 @@ func (c *BundlerCollector) Collect(scanPath string, verbose bool, isContainer bo
 
 		p, err := parseGemfileLockFile(path, verbose, scanPath, isContainer)
 		if err != nil {
-			if verbose {
-				log.Printf("[bundler] error parsing %s: %v", path, err)
-			}
+			noteUnread(verbose, "bundler", path, err)
 			return nil
 		}
 		pkgs = append(pkgs, p...)

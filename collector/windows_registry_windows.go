@@ -88,7 +88,7 @@ func readDotNetFramework() (dotNetFrameworkInstall, error) {
 		k.Close()
 	}
 	if !in.Has4 && !in.Has35 {
-		return in, errors.New("no .NET Framework 3.5 or 4.x registration found")
+		return in, errNoDotNet
 	}
 	return in, nil
 }

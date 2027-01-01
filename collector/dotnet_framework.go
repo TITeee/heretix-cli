@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/TITeee/heretix-cli/inventory"
@@ -74,6 +75,9 @@ func highestRuntimeVersion(versions []fileVersion, major uint32) (fileVersion, b
 	return best, found
 }
 
+// errNoDotNet is a server with no .NET Framework registered, which is nothing that could not be read.
+var errNoDotNet = errors.New("no .NET Framework 3.5 or 4.x registration found")
+
 // dotNetFrameworkInstall is what readDotNetFramework reads from the host.
 type dotNetFrameworkInstall struct {
 	Has4       bool          // NDP\v4\Full exists
@@ -88,12 +92,12 @@ type dotNetFrameworkInstall struct {
 // dotNetFrameworkPackages builds a package for each .NET release installed on
 // a Windows Server release ("2022"). warnings explain a release that is
 // installed but left out, so a scan does not look as if it had checked it.
-func dotNetFrameworkPackages(osRelease string, in dotNetFrameworkInstall) (pkgs []inventory.Package, warnings []string) {
+func dotNetFrameworkPackages(osRelease string, in dotNetFrameworkInstall) (pkgs []inventory.Package, unread, warnings []string) {
 	add := func(release, dir string, versions []fileVersion, major uint32) {
 		name := "Microsoft .NET Framework " + release + " on Windows Server " + osRelease
 		v, ok := highestRuntimeVersion(versions, major)
 		if !ok {
-			warnings = append(warnings, fmt.Sprintf("%s: no file version could be read in %s, so it is not checked", name, dir))
+			unread = append(unread, fmt.Sprintf("%s: no file version could be read in %s, so it is not checked", name, dir))
 			return
 		}
 		pkgs = append(pkgs, inventory.Package{
@@ -116,5 +120,5 @@ func dotNetFrameworkPackages(osRelease string, in dotNetFrameworkInstall) (pkgs 
 				".NET Framework 4.x (Release %d) is older than 4.6.2 and is not checked", in.Release4))
 		}
 	}
-	return pkgs, warnings
+	return pkgs, unread, warnings
 }

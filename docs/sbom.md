@@ -20,7 +20,7 @@
 - **`properties[heretix:source-package]`** naming the source package an OS binary package was built from, and **`properties[heretix:category]`** (`kernel` / `build` / `os-managed`) on non-runtime and OS-managed packages
 - **`application` components with `heretix:category: installed-program`** for the programs Windows lists as installed on a Windows Server, with `scope: excluded`, the publisher as `supplier`, whom each is installed for in `heretix:installed-for` (`All users` or an account name, one property each) and the PURL `pkg:generic/<name>@<version>`. They are listed, not checked: see [Windows Server](package-detection.md#windows-server)
 - **`properties[heretix:in-use]`**, **`properties[heretix:used-by]`**, **`properties[heretix:needs-restart]`** and **`properties[heretix:restart-needed-by]`** on the OS packages of a host scan, from `/proc`: whether a running process had the package loaded, which services those were, whether one of them runs a file the package has since replaced, and which ones do. See [Runtime facts](#runtime-facts)
-- **`bom.dependencies`** section with full dependency graph (npm package-lock.json, pnpm-lock.yaml, uv.lock, poetry.lock, composer.lock, Cargo.lock, Gemfile.lock, WordPress plugin and theme headers, `go list` with `--build-tools`, PyPI site-packages, and the OS package databases of dpkg, rpm and apk). A package from a source that records no dependency graph (`requirements.txt`, `pom.xml`, an OS package list converted by a `contrib/` tool, ...) gets no entry, since an empty one reads as "depends on nothing"; it is listed instead in a **`compositions`** entry with `aggregate: unknown`. 0.5.3 and earlier wrote empty entries for them
+- **`bom.dependencies`** section with full dependency graph (npm package-lock.json, pnpm-lock.yaml, uv.lock, poetry.lock, pdm.lock, composer.lock, Cargo.lock, Gemfile.lock, WordPress plugin and theme headers, `go list` with `--build-tools`, PyPI site-packages, and the OS package databases of dpkg, rpm and apk). A package from a source that records no dependency graph (`requirements.txt`, `pom.xml`, an OS package list converted by a `contrib/` tool, ...) gets no entry, since an empty one reads as "depends on nothing"; it is listed instead in a **`compositions`** entry with `aggregate: unknown`. 0.5.3 and earlier wrote empty entries for them
 - **`metadata.component`** with OCI PURL and image digest for container scans
 - An **`operating-system` component** (os-release `ID` / `VERSION_ID`, pretty name as description) when an OS was detected
 - A **`serialNumber`** (`urn:uuid:`, new on every run) and **`version: 1`**. Each run describes the system as it is then, so it is a new SBOM, not a revision of an earlier one; SBOMs of the same host are tied together by `metadata.component`
@@ -34,8 +34,8 @@ The table below shows which metadata fields are populated for each lockfile sour
 
 | Lockfile | Packages | `direct` | `deps` | `integrity` | `license` | `scope` |
 |---|---|---|---|---|---|---|
-| `package-lock.json` v2/v3 | ✓ | ✓ | ✓ | ✓ | △ ⁴ | ✓ ¹⁴ |
-| `package-lock.json` v1 | ✓ | — | — | — | △ ⁴ | — |
+| `package-lock.json` / `npm-shrinkwrap.json` v2/v3 | ✓ | ✓ | ✓ | ✓ | △ ⁴ | ✓ ¹⁴ |
+| `package-lock.json` / `npm-shrinkwrap.json` v1 | ✓ | — | — | — | △ ⁴ | — |
 | `yarn.lock` | ✓ | — | — | — | △ ⁴ | — |
 | `pnpm-lock.yaml` v9 | ✓ | ✓ | ✓ | ✓ | △ ⁴ | ✓ ¹⁴ |
 | `pnpm-lock.yaml` v5/v6 | ✓ | ✓ | — | ✓ | △ ⁴ | ✓ ¹⁴ |
@@ -43,6 +43,7 @@ The table below shows which metadata fields are populated for each lockfile sour
 | `Pipfile.lock` | ✓ | ✓ | — | ✓ | △ ⁵ | ✓ ¹⁴ |
 | `poetry.lock` | ✓ | — ¹ | ✓ | — | △ ⁵ | — |
 | `uv.lock` | ✓ | ✓ | ✓ | ✓ | △ ⁵ | — |
+| `pdm.lock` | ✓ | — ¹ | ✓ | ✓ | △ ⁵ | — |
 | `go.mod` (parsed, no `go` binary) | △ declared only | ✓ | — | — | △ ¹¹ | — |
 | `go.mod` via `go list` (`--build-tools`) | ✓ incl. transitive | ✓ ² | ✓ ² | — | △ ¹¹ | — |
 | Go binaries (image scans) | ✓ incl. transitive + `stdlib` | — | — | — ¹⁸ | — | △ ¹⁷ |
@@ -62,7 +63,7 @@ The table below shows which metadata fields are populated for each lockfile sour
 | DPKG | ✓ | ✓ ²⁰ | ✓ ²⁰ | — | △ ¹³ | ✓ ¹⁶ |
 | APK | ✓ | ✓ ²⁰ | ✓ ²⁰ | — | ✓ | ✓ ¹⁶ |
 
-¹ `direct` for poetry.lock requires reading `pyproject.toml` — not implemented.  
+¹ `direct` for poetry.lock and pdm.lock requires reading `pyproject.toml` — not implemented.  
 ² With `--build-tools` and the `go` binary available, `go list -m -json all` is preferred over parsing `go.mod`, giving transitive dependencies; `direct` and `deps` come from `go mod graph`. Both are filtered to the modules `go.mod` declares, since the full module graph also lists modules needed only by another dependency's own tests.  
 ³ `direct` for composer.lock requires `composer.json` in the same directory.  
 ⁴ `license` for npm is read from `node_modules/*/package.json` — requires packages to be installed. Covers lockfile parsing, the pnpm virtual store, and the `npm`/`pnpm` global-install fallbacks (`npm root -g`/`pnpm root -g`).  

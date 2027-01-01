@@ -36,9 +36,7 @@ func (c *ComposerCollector) Collect(scanPath string, verbose bool, isContainer b
 
 		p, err := parseComposerLock(path, verbose)
 		if err != nil {
-			if verbose {
-				log.Printf("[composer] error parsing %s: %v", path, err)
-			}
+			noteUnread(verbose, "composer", path, err)
 			return nil
 		}
 		pkgs = append(pkgs, p...)

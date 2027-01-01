@@ -37,9 +37,7 @@ func (c *GradleCollector) Collect(scanPath string, verbose bool, isContainer boo
 		case "gradle.lockfile":
 			p, err := parseGradleLockfile(path, verbose)
 			if err != nil {
-				if verbose {
-					log.Printf("[gradle] error parsing %s: %v", path, err)
-				}
+				noteUnread(verbose, "gradle", path, err)
 				return nil
 			}
 			pkgs = append(pkgs, p...)
@@ -47,9 +45,7 @@ func (c *GradleCollector) Collect(scanPath string, verbose bool, isContainer boo
 		case "build.gradle":
 			p, err := parseGradleBuild(path, verbose)
 			if err != nil {
-				if verbose {
-					log.Printf("[gradle] error parsing %s: %v", path, err)
-				}
+				noteUnread(verbose, "gradle", path, err)
 				return nil
 			}
 			pkgs = append(pkgs, p...)
@@ -57,9 +53,7 @@ func (c *GradleCollector) Collect(scanPath string, verbose bool, isContainer boo
 		case "build.gradle.kts":
 			p, err := parseGradleBuildKts(path, verbose)
 			if err != nil {
-				if verbose {
-					log.Printf("[gradle] error parsing %s: %v", path, err)
-				}
+				noteUnread(verbose, "gradle", path, err)
 				return nil
 			}
 			pkgs = append(pkgs, p...)

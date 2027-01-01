@@ -182,6 +182,7 @@ func runCollectWithImage(skip []string) error {
 			primaryPlatform = info.Platform
 		} else {
 			combinedInv.FailedCollectors = append(combinedInv.FailedCollectors, inv.FailedCollectors...)
+			combinedInv.UnreadFiles = append(combinedInv.UnreadFiles, inv.UnreadFiles...)
 		}
 		allPkgs = append(allPkgs, inv.Packages...)
 	}
