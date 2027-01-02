@@ -209,3 +209,25 @@ func TestCollectAllNamesTheSourceThatFailed(t *testing.T) {
 		t.Errorf("a skipped source counts as failed: %v (err %v)", inv.FailedCollectors, err)
 	}
 }
+
+// TestCollectAll_ImageWithoutOSRelease: an image that does not say its OS is unknown, also when it is
+// read on Windows; only a scan of the host itself is told by the host.
+func TestCollectAll_ImageWithoutOSRelease(t *testing.T) {
+	skip, err := SkipAllExcept([]string{"npm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, isContainer := range []bool{true, false} {
+		want := "unknown"
+		if runtime.GOOS == "windows" && !isContainer {
+			want = "windows"
+		}
+		inv, err := CollectAll(t.TempDir(), skip, false, isContainer, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inv.OS.ID != want {
+			t.Errorf("isContainer %v: OS = %q, want %q", isContainer, inv.OS.ID, want)
+		}
+	}
+}

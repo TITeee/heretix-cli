@@ -212,13 +212,18 @@ func TestCheckRebuild_GoesOnWithout(t *testing.T) {
 }
 
 func TestCheckRebuild_NamedBaseOfAnotherOS(t *testing.T) {
-	host := rebuildRegistry(t, map[string]map[string]string{"alpine:3": {"etc/os-release": "ID=alpine\nVERSION_ID=3.25.0\n"}})
-	rebuildRun(t, "app:1", host+"/alpine:3", "")
-	inv := inventoryOf(t, debianFiles("3.0.1"))
-	intr, ctx := newTestHandler()
-	err := checkRebuild(ctx, intr, inv, container.Info{Platform: rebuildPlatform}, nil)
-	if err == nil || !strings.Contains(err.Error(), "is alpine") || inv.NewestBase != nil {
-		t.Errorf("err = %v, newest base = %+v", err, inv.NewestBase)
+	host := rebuildRegistry(t, map[string]map[string]string{
+		"alpine:3": {"etc/os-release": "ID=alpine\nVERSION_ID=3.25.0\n"},
+		"static:1": {"app/readme": "no os-release"},
+	})
+	for base, want := range map[string]string{"/alpine:3": "is alpine", "/static:1": "is without a Linux distribution"} {
+		rebuildRun(t, "app:1", host+base, "")
+		inv := inventoryOf(t, debianFiles("3.0.1"))
+		intr, ctx := newTestHandler()
+		err := checkRebuild(ctx, intr, inv, container.Info{Platform: rebuildPlatform}, nil)
+		if err == nil || !strings.Contains(err.Error(), want) || inv.NewestBase != nil {
+			t.Errorf("%s: err = %v, newest base = %+v", base, err, inv.NewestBase)
+		}
 	}
 }
 

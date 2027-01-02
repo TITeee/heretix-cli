@@ -4,21 +4,25 @@ import (
 	"archive/tar"
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/tarball"
 )
 
 // extractBeside extracts entries into a rootfs that has a directory "outside" next to
 // it, and fails the test when anything there changed.
 func extractBeside(t *testing.T, headers []*tar.Header, data map[string]string) (rootfs string, left []string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("symbolic links need a privilege on Windows")
-	}
 	base := t.TempDir()
+	needsSymlinks(t)
 	rootfs = filepath.Join(base, "rootfs")
 	outside := filepath.Join(base, "outside")
 	for _, dir := range []string{rootfs, outside} {
@@ -181,5 +185,101 @@ func TestLinkTarget(t *testing.T) {
 		if got := linkTarget(tt.name, tt.target); got != tt.want {
 			t.Errorf("linkTarget(%q, %q) = %q, want %q", tt.name, tt.target, got, tt.want)
 		}
+	}
+}
+
+// needsSymlinks skips a test on a Windows machine whose user may not make symbolic links.
+func needsSymlinks(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return
+	}
+	if err := os.Symlink("target", filepath.Join(t.TempDir(), "link")); err != nil {
+		t.Skipf("symbolic links need a privilege on Windows: %v", err)
+	}
+}
+
+// TestExtractLayers_NamesOfTheHost: read through mutate.Extract, which writes names with the
+// separator of the host, a layer without entries for its directories is extracted whole.
+func TestExtractLayers_NamesOfTheHost(t *testing.T) {
+	old := stderr
+	var out bytes.Buffer
+	stderr = &out
+	t.Cleanup(func() { stderr = old })
+	image := func(headers []*tar.Header, data map[string]string) v1.Image {
+		for _, h := range headers {
+			h.Mode = 0o644
+		}
+		raw := buildTar(t, headers, data)
+		layer, err := tarball.LayerFromOpener(func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(raw)), nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := mutate.AppendLayers(empty.Image, layer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+
+	dir := t.TempDir()
+	if err := extractLayers(image([]*tar.Header{file("usr/lib/os-release"), file("var/lib/dpkg/status")},
+		map[string]string{"usr/lib/os-release": "ID=debian", "var/lib/dpkg/status": "Package: a"}), dir, false); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{"usr/lib/os-release": "ID=debian", "var/lib/dpkg/status": "Package: a"} {
+		if got, err := os.ReadFile(filepath.Join(dir, p)); string(got) != want {
+			t.Errorf("%s = %q, %v", p, got, err)
+		}
+	}
+
+	needsSymlinks(t)
+	dir = t.TempDir()
+	if err := extractLayers(image([]*tar.Header{file("usr/lib/os-release"), symlink("usr/lib/beside", "os-release"), symlink("etc/absolute", "/usr/lib/os-release")},
+		map[string]string{"usr/lib/os-release": "ID=debian"}), dir, false); err != nil {
+		t.Fatal(err)
+	}
+	links := []string{"usr/lib/beside"}
+	if runtime.GOOS == "windows" {
+		// Elsewhere mutate.Extract leaves out a link with an absolute target. It does not take
+		// one without a drive for absolute on Windows.
+		links = append(links, "etc/absolute")
+	}
+	for _, p := range links {
+		if got, err := os.ReadFile(filepath.Join(dir, p)); string(got) != "ID=debian" {
+			t.Errorf("%s = %q, %v", p, got, err)
+		}
+	}
+	if out.Len() > 0 {
+		t.Errorf("output: %s", out.String())
+	}
+}
+
+// TestExtract_BackslashesStayInside: on Windows a backslash in a name separates directories too, so
+// a name can climb with them.
+func TestExtract_BackslashesStayInside(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("a backslash is an ordinary character here")
+	}
+	for name, headers := range map[string][]*tar.Header{
+		"a climbing name":       {file(`..\outside\kept`)},
+		"a name that climbs on": {file(`a\..\..\outside\kept`)},
+		"a name with a drive":   {file(`C:\outside\kept`)},
+		"through a link":        {symlink("link", `..\outside`), file(`link\kept`)},
+		"reading a link":        {symlink("stolen", `..\outside\kept`)},
+		"reading a hard link":   {hardLink("stolen", `..\outside\kept`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := map[string]string{}
+			for _, h := range headers {
+				if h.Typeflag == tar.TypeReg {
+					data[h.Name] = "image"
+				}
+			}
+			rootfs, _ := extractBeside(t, headers, data)
+			if got, _ := os.ReadFile(filepath.Join(rootfs, "stolen")); string(got) == "host" {
+				t.Error("reads the host's file")
+			}
+		})
 	}
 }

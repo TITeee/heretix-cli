@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"syscall"
 )
@@ -141,9 +142,11 @@ func extract(r io.Reader, destDir string, max limits) (left []string, err error)
 }
 
 // entryName is a tar entry's name as a path below the root, "." for the root
-// itself. ok is false for a name that starts above it.
+// itself. ok is false for a name that starts above it. On Windows the names come
+// with backslashes (mutate.Extract cleans them for the host), and a backslash in the
+// image's own name would separate directories there as well.
 func entryName(name string) (cleaned string, ok bool) {
-	cleaned = path.Clean(strings.TrimLeft(name, "/"))
+	cleaned = path.Clean(strings.TrimLeft(filepath.ToSlash(name), "/"))
 	return cleaned, cleaned != ".." && !strings.HasPrefix(cleaned, "../")
 }
 
@@ -152,6 +155,7 @@ func entryName(name string) (cleaned string, ok bool) {
 // relative to the link's own directory.
 func linkTarget(name, target string) string {
 	dir := path.Dir(name)
+	target = filepath.ToSlash(target)
 	if !path.IsAbs(target) {
 		if _, ok := entryName(path.Join(dir, target)); ok {
 			return target

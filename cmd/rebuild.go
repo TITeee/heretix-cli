@@ -107,7 +107,7 @@ func rebuildBase(ctx context.Context, image container.Info) (string, error) {
 }
 
 func osLabel(os inventory.OSInfo) string {
-	if os.ID == "" {
+	if os.ID == "" || os.ID == "unknown" {
 		return "without a Linux distribution"
 	}
 	return os.ID
