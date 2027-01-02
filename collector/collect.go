@@ -169,6 +169,10 @@ func CollectAll(scanPath string, skip []string, verbose bool, isContainer bool, 
 	takeUnread("") // what an earlier run left
 	hostname, _ := os.Hostname()
 	osInfo := detectOSInfo(scanPath)
+	// An image that does not say what it is (built from scratch) is not this Windows host.
+	if runtime.GOOS == "windows" && !isContainer && osInfo.ID == "unknown" {
+		osInfo = detectOSInfoWindows()
+	}
 	inv := inventory.New(hostname, osInfo)
 
 	var allPkgs, programs []inventory.Package
@@ -279,7 +283,7 @@ func stripScanPathPrefix(pkgs []inventory.Package, scanPath string) []inventory.
 // detectOSInfo reads <scanPath>/etc/os-release (or /usr/lib/os-release as fallback)
 // to populate OS metadata. Alpine Linux uses a symlink for /etc/os-release which
 // may not be resolved correctly after tar extraction, so both paths are tried.
-// On Windows hosts scanning the native filesystem, it falls back to `cmd /c ver`.
+// "unknown" when there is neither: what this machine runs is for the caller to add.
 func detectOSInfo(scanPath string) inventory.OSInfo {
 	info := inventory.OSInfo{
 		ID:        "unknown",
@@ -321,10 +325,6 @@ func detectOSInfo(scanPath string) inventory.OSInfo {
 		return info
 	}
 
-	// No os-release found — fall back to host OS detection on Windows.
-	if runtime.GOOS == "windows" {
-		return detectOSInfoWindows()
-	}
 	return info
 }
 
