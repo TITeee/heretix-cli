@@ -94,7 +94,7 @@ func extract(r io.Reader, destDir string, max limits) (left []string, err error)
 				skip(name, err)
 				continue
 			}
-			if err := root.Symlink(linkTarget(name, hdr.Linkname), name); err != nil {
+			if err := root.Symlink(filepath.FromSlash(linkTarget(name, hdr.Linkname)), name); err != nil {
 				skip(name, err)
 				continue
 			}
