@@ -52,10 +52,34 @@ heretix-cli collect --image myapp:latest --dockerfile ./Dockerfile --output full
 | `--image` | (none) | Docker image reference to scan (e.g. `nginx:latest`) |
 | `--platform` | (none) | Platform of the image to scan, `os/arch` or `os/arch/variant` (e.g. `linux/arm64`). See [which image is read](#which-image-is-read) |
 | `--dockerfile` | (none) | Dockerfile path: also chain-scans the FROM base image ([which one](#which-base-image-is-read)). Needs `--image` |
+| `--check-rebuild` | `false` | With `--image`: look up the newest build of the image it is built on, so that heretix-management can tell which findings a rebuild alone clears ([details](#what-a-rebuild-would-clear)). Connects to a registry |
+| `--newest-base` | (none) | The image `--image` is built on (e.g. `node:22-slim`), when `--check-rebuild` cannot tell. Implies `--check-rebuild` |
 
 The sources are `rpm`, `dpkg`, `apk`, `windows`, `pypi`, `npm`, `go`, `gobinary`, `composer`, `maven`, `gradle` and `jar`.
 
 What the SBOM contains, and which fields each lockfile can fill: [sbom.md](sbom.md).
+
+### What a rebuild would clear
+
+```bash
+heretix-cli collect --image myapp:latest --check-rebuild --output myapp.json
+```
+
+Many findings of an image are in the image it is built on, and a newer build of that one often has the fixes already. `--check-rebuild` pulls the newest build of the base image, for the same platform, and records its package versions next to the image's own. After the import, heretix-management shows on the Remediation tab about how many alerts building the image again would clear. Run it regularly (weekly, for example) on the images you have running: right after a build there is nothing to clear.
+
+Which image is the base is told by, in this order:
+
+1. `--newest-base`, when given.
+2. `--dockerfile`: the `FROM` of the final stage.
+3. The build record (provenance) Docker BuildKit stores with an image. It names the images of every stage; the one whose layers the image starts with is the base.
+4. An official Docker image used as it is (`postgres:17`) is compared with the newest build of its own tag.
+
+Otherwise, the run says why and writes the SBOM without the comparison. Name the base with `--newest-base` then. It is needed when the build kept no record, when the `FROM` has a digest and no tag, and for any other public image you use as it is (`--image grafana/grafana:12 --newest-base grafana/grafana:12`).
+
+- **Only Docker Hub is contacted because of a build record**, which whoever built the image wrote. A base in another registry is named in the message and looked up only when you name it. The name of an image of your own is not sent to Docker Hub to find its base.
+- **A digest in the base's name is left out**: `node:22@sha256:...` is compared with the newest `node:22`. To take the newer build, update the digest too.
+- **A tag that is no longer updated** (`postgres:17.11` once 17.12 is out) has nothing newer, so a rebuild clears nothing until the `FROM` names a newer tag.
+- **Only packages that come with the base are compared**: an OS package by its name, a language package when it is in the same place in both images. What the Dockerfile does to a package is not looked at, so the count is an estimate: one it pins (`npm install -g npm@10.8.0`) can be counted although a rebuild leaves it as it is, and one it adds (`apt-get install ffmpeg`) is not counted although a rebuild may update it.
 
 ## Vulnerability Check (`check`)
 

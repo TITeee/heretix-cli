@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/TITeee/heretix-cli/termsafe"
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -53,6 +54,10 @@ type Info struct {
 	// the image, so this ENV is never otherwise applied; collectors that need a toolchain
 	// location override baked in this way are given it explicitly instead.
 	Env []string
+	// Created is when the image says it was built; zero when it does not.
+	Created time.Time
+	// layers are the digests of its unpacked layers, in order.
+	layers []string
 }
 
 // ExtractImage loads a container image and extracts its merged filesystem to a temp directory.
@@ -83,6 +88,11 @@ func ExtractImageWith(ctx context.Context, imageRef string, opts Options) (strin
 		return "", Info{}, nil, fmt.Errorf("load image %q: %w", imageRef, err)
 	}
 
+	return extractImage(img, info, opts.Verbose)
+}
+
+// extractImage writes the files of a loaded image to a temp directory, and completes info.
+func extractImage(img v1.Image, info Info, verbose bool) (string, Info, func(), error) {
 	digest, err := img.Digest()
 	if err != nil {
 		return "", Info{}, nil, fmt.Errorf("get image digest: %w", err)
@@ -92,6 +102,10 @@ func ExtractImageWith(ctx context.Context, imageRef string, opts Options) (strin
 		info.Platform = platformOf(img)
 	}
 	info.Env = envOf(img)
+	info.layers = layerIDs(img)
+	if cf, err := img.ConfigFile(); err == nil && cf != nil {
+		info.Created = cf.Created.Time
+	}
 
 	dir, err := os.MkdirTemp("", "heretix-rootfs-")
 	if err != nil {
@@ -99,11 +113,11 @@ func ExtractImageWith(ctx context.Context, imageRef string, opts Options) (strin
 	}
 	cleanup := func() { os.RemoveAll(dir) }
 
-	if opts.Verbose {
+	if verbose {
 		fmt.Fprintf(stderr, "[container] extracting layers to %s...\n", dir)
 	}
 
-	if err := extractLayers(img, dir, opts.Verbose); err != nil {
+	if err := extractLayers(img, dir, verbose); err != nil {
 		cleanup()
 		return "", Info{}, nil, fmt.Errorf("extract layers: %w", err)
 	}

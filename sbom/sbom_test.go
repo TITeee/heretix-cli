@@ -1,9 +1,11 @@
 package sbom
 
 import (
+	"bytes"
 	"runtime/debug"
 	"strings"
 	"testing"
+	"time"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/TITeee/heretix-cli/inventory"
@@ -899,6 +901,39 @@ func TestRoundTripKeepsTheImagePlatform(t *testing.T) {
 		if p.Name == "heretix:image-platform" {
 			t.Errorf("an image that does not say its platform got %s = %q", p.Name, p.Value)
 		}
+	}
+}
+
+// TestRoundTripKeepsTheNewestBase: what collect --check-rebuild found is in the SBOM, and an SBOM
+// collected without it says nothing of a base.
+func TestRoundTripKeepsTheNewestBase(t *testing.T) {
+	built := time.Date(2026, 12, 19, 2, 49, 44, 0, time.UTC)
+	inv := &inventory.Inventory{
+		Type: "docker_image", Hostname: "app:1", ScannedAt: "2027-01-01T00:00:00Z", OS: inventory.OSInfo{ID: "debian"},
+		NewestBase: &inventory.NewestBase{Name: "node:22-slim", Built: built, Ecosystem: "Debian:12"},
+		Packages: []inventory.Package{
+			{Name: "libssl3", Version: "3.0.1", Ecosystem: "Debian:12", Source: "dpkg", InNewestBase: &inventory.BaseVersion{Version: "3.0.9", SourceVersion: "3.0.8"}},
+			{Name: "bash", Version: "5.2", Ecosystem: "Debian:12", Source: "dpkg"},
+		},
+	}
+	back := FromCycloneDX(GenerateCycloneDX(inv, Generator{Name: "heretix-cli", Version: "test"}))
+	if back.NewestBase == nil || *back.NewestBase != *inv.NewestBase {
+		t.Errorf("newest base = %+v, want %+v", back.NewestBase, inv.NewestBase)
+	}
+	if got := back.Packages[0].InNewestBase; got == nil || *got != *inv.Packages[0].InNewestBase {
+		t.Errorf("libssl3 in the newest base = %+v", got)
+	}
+	if back.Packages[1].InNewestBase != nil {
+		t.Errorf("bash gained a version: %+v", back.Packages[1].InNewestBase)
+	}
+
+	inv.NewestBase, inv.Packages[0].InNewestBase = nil, nil
+	var out bytes.Buffer
+	if err := cdx.NewBOMEncoder(&out, cdx.BOMFileFormatJSON).Encode(GenerateCycloneDX(inv, Generator{Name: "heretix-cli", Version: "test"})); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "newest-base") {
+		t.Error("an SBOM collected without --check-rebuild mentions a newest base")
 	}
 }
 

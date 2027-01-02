@@ -49,6 +49,9 @@ var (
 	collectAuthor     string
 	collectRuntime    string
 	collectBuildTools bool
+
+	collectCheckRebuild bool
+	collectNewestBase   string
 )
 
 func init() {
@@ -61,6 +64,8 @@ func init() {
 	collectCmd.Flags().StringVar(&collectImage, "image", "", "Docker image to scan (e.g. nginx:latest, registry.example.com/app:v1)")
 	collectCmd.Flags().StringVar(&collectPlatform, "platform", "", "Platform of the image to scan, e.g. linux/amd64 or linux/arm64 (default: the Docker daemon's image as it is, linux/amd64 from a registry)")
 	collectCmd.Flags().StringVar(&collectDockerfile, "dockerfile", "", "Dockerfile path: also scan the base image from its FROM instruction")
+	collectCmd.Flags().BoolVar(&collectCheckRebuild, "check-rebuild", false, "With --image, look up the newest build of the image it is built on, for heretix-management to tell which findings a rebuild alone clears (requires network)")
+	collectCmd.Flags().StringVar(&collectNewestBase, "newest-base", "", "The image that --image is built on, e.g. node:22-slim, when --check-rebuild cannot tell; implies --check-rebuild")
 	collectCmd.Flags().StringVar(&collectFormat, "format", "cyclonedx", "Output format: cyclonedx, the only one (the heretix inventory JSON, --format json, has been removed)")
 	collectCmd.Flags().StringVar(&collectName, "name", "", "Override hostname in output (useful to distinguish multiple projects on the same host)")
 	collectCmd.Flags().StringVar(&collectLifecycle, "lifecycle", "", "Lifecycle phase recorded in the SBOM: operations, pre-build, build, post-build, design or discovery (default: operations for a filesystem root, pre-build for a directory, post-build for an image)")
@@ -93,6 +98,9 @@ func runCollect(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if err := validDockerfileFlag(collectImage, collectDockerfile); err != nil {
+		return err
+	}
+	if err := validRebuildFlags(collectImage, collectCheckRebuild, collectNewestBase); err != nil {
 		return err
 	}
 	if err := useBuildTools(collectBuildTools, collectImage != "" || collectDockerfile != ""); err != nil {
@@ -155,7 +163,7 @@ func runCollectWithImage(skip []string) error {
 	var allPkgs []inventory.Package
 	var combinedInv *inventory.Inventory
 
-	var primaryDigest, primaryPlatform string
+	var primary container.Info
 	for _, imageRef := range images {
 		fmt.Fprintf(stderr, "Loading image %s...\n", termsafe.Text(imageRef))
 		rootfs, info, cleanup, err := container.ExtractImageWith(ctx, imageRef, container.Options{Platform: collectPlatform, Verbose: collectVerbose})
@@ -178,8 +186,7 @@ func runCollectWithImage(skip []string) error {
 
 		if combinedInv == nil {
 			combinedInv = inv
-			primaryDigest = info.Digest
-			primaryPlatform = info.Platform
+			primary = info
 		} else {
 			combinedInv.FailedCollectors = append(combinedInv.FailedCollectors, inv.FailedCollectors...)
 			combinedInv.UnreadFiles = append(combinedInv.UnreadFiles, inv.UnreadFiles...)
@@ -189,12 +196,18 @@ func runCollectWithImage(skip []string) error {
 
 	combinedInv.Packages = inventory.Deduplicate(allPkgs)
 	combinedInv.Type = "docker_image"
-	combinedInv.ImageDigest = primaryDigest
-	combinedInv.ImagePlatform = primaryPlatform
+	combinedInv.ImageDigest = primary.Digest
+	combinedInv.ImagePlatform = primary.Platform
 	if collectName != "" {
 		combinedInv.Hostname = collectName
 	} else {
 		combinedInv.Hostname = collectImage
+	}
+
+	if collectCheckRebuild || collectNewestBase != "" {
+		if err := checkRebuild(ctx, intr, combinedInv, primary, skip); err != nil {
+			return err
+		}
 	}
 
 	out := resolveOutputPath()

@@ -2,6 +2,7 @@ package sbom
 
 import (
 	"strings"
+	"time"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/TITeee/heretix-cli/inventory"
@@ -27,6 +28,10 @@ func FromCycloneDX(bom *cdx.BOM) *inventory.Inventory {
 				inv.Type = "docker_image"
 				inv.ImageDigest = imageDigestFromPURL(c.PackageURL)
 				inv.ImagePlatform = componentProperty(c, "heretix:image-platform")
+				if base := componentProperty(c, "heretix:newest-base"); base != "" {
+					built, _ := time.Parse(time.RFC3339, componentProperty(c, "heretix:newest-base-built"))
+					inv.NewestBase = &inventory.NewestBase{Name: base, Built: built, Ecosystem: componentProperty(c, "heretix:newest-base-ecosystem")}
+				}
 			}
 		}
 	}
@@ -67,6 +72,9 @@ func FromCycloneDX(bom *cdx.BOM) *inventory.Inventory {
 			SourceVersion: componentProperty(&c, "heretix:source-version"),
 			Category:      componentProperty(&c, "heretix:category"),
 			IdentifiedBy:  componentProperty(&c, "heretix:identified-by"),
+		}
+		if v := componentProperty(&c, "heretix:newest-base-version"); v != "" {
+			p.InNewestBase = &inventory.BaseVersion{Version: v, SourceVersion: componentProperty(&c, "heretix:newest-base-source-version")}
 		}
 		if c.Scope == cdx.ScopeExcluded {
 			p.Scope = "excluded"

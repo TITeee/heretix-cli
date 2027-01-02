@@ -88,6 +88,12 @@ type Package struct {
 	// IdentifiedBy says how a package was told that carries no name and version of its own:
 	// "file-name" for a Java library. Empty when the package says what it is.
 	IdentifiedBy string `json:"identifiedBy,omitempty"`
+	// InNewestBase is this package in the newest build of the image's base (Inventory.NewestBase),
+	// where it is another version or of another distribution release; nil otherwise.
+	InNewestBase *BaseVersion `json:"-"`
+
+	// places are where every copy of the package is, one per package merged into this one.
+	places []string
 
 	// scopeRequired records, across a merge, that some copy came from a
 	// scopeDecidingSources source that placed it in production — so that
@@ -157,6 +163,8 @@ type Inventory struct {
 	// ImagePlatform is the platform of the image that was read ("linux/arm64"), set when
 	// Type == "docker_image" and the image says which it is for.
 	ImagePlatform string `json:"imagePlatform,omitempty"`
+	// NewestBase is the newest build of the image this one is built on, when it was looked up.
+	NewestBase *NewestBase `json:"-"`
 	// FailedCollectors are the sources that could not be read ("rpm"): their
 	// packages are missing from Packages.
 	FailedCollectors []string `json:"-"`
@@ -250,6 +258,7 @@ func mergePkg(a, b Package) Package {
 		a.Deps = b.Deps
 	}
 	a.DepsResolved = a.DepsResolved || b.DepsResolved
+	a.places = append(a.copies(), b.copies()...)
 	// Location: prefer non-empty
 	if a.Location == "" {
 		a.Location = b.Location
@@ -321,7 +330,7 @@ func mergeWithOSManaged(a, b Package) Package {
 	if b.Category == CategoryOSManaged {
 		owned, other = b, a
 	}
-	owned.Category, owned.Scope, owned.Location = "", "", ""
+	owned.Category, owned.Scope, owned.Location, owned.places = "", "", "", nil
 	return mergePkg(other, owned)
 }
 

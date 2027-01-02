@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"time"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/TITeee/heretix-cli/inventory"
@@ -142,6 +143,12 @@ func GenerateCycloneDX(inv *inventory.Inventory, gen Generator) *cdx.BOM {
 		}
 		if p.IdentifiedBy != "" {
 			props = append(props, cdx.Property{Name: "heretix:identified-by", Value: p.IdentifiedBy})
+		}
+		if p.InNewestBase != nil {
+			props = append(props, cdx.Property{Name: "heretix:newest-base-version", Value: p.InNewestBase.Version})
+			if p.InNewestBase.SourceVersion != "" {
+				props = append(props, cdx.Property{Name: "heretix:newest-base-source-version", Value: p.InNewestBase.SourceVersion})
+			}
 		}
 		// Comma-separated; written whenever known, even empty, since "none
 		// installed" and "not read" mean different things to a consumer.
@@ -506,6 +513,15 @@ func metadataComponent(inv *inventory.Inventory) *cdx.Component {
 		}
 		if inv.ImagePlatform != "" {
 			*comp.Properties = append(*comp.Properties, cdx.Property{Name: "heretix:image-platform", Value: inv.ImagePlatform})
+		}
+		if b := inv.NewestBase; b != nil {
+			*comp.Properties = append(*comp.Properties, cdx.Property{Name: "heretix:newest-base", Value: b.Name})
+			if !b.Built.IsZero() {
+				*comp.Properties = append(*comp.Properties, cdx.Property{Name: "heretix:newest-base-built", Value: b.Built.UTC().Format(time.RFC3339)})
+			}
+			if b.Ecosystem != "" {
+				*comp.Properties = append(*comp.Properties, cdx.Property{Name: "heretix:newest-base-ecosystem", Value: b.Ecosystem})
+			}
 		}
 	} else {
 		comp.Type = cdx.ComponentTypeOS
